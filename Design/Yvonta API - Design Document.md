@@ -13,6 +13,16 @@ see. That separation is marked throughout:
 - **INFERRED** — strongly implied by client code, not directly visible.
 - **MISSING / UNKNOWN** — not in the client; Dirk to confirm or decide.
 
+> **Revision 2026-12-12 (later) — Dirk's corrections.** Three facts from Dirk
+> himself, now designed in: (1) the Yvonta API is a **proxy** to Cortex, with
+> Grok and ElevenLabs as **backup depending on server load** (§5.1 routing
+> policy); (2) **clone data is added to the API request** server-side before
+> it reaches a provider (§5.2); (3) the missing piece is **buying credits**
+> for developers who want to build an app on the Unity/Yvonta API (§8,
+> new). What was INFERRED about the gateway is now CONFIRMED by Dirk;
+> the routing thresholds, credit pricing and payment provider are
+> **[DECISION]** items for him.
+
 ---
 
 ## 1. What the Yvonta API actually is
@@ -83,7 +93,7 @@ sessionid is the per-user credential — Dirk's "user key".
   server-side, invisible.
 - No `Authorization: Bearer` anywhere; do not design for it.
 
-### 2.3 Security notes (see also §9)
+### 2.3 Security notes (see also §10)
 
 - The client logs the session cookie and raw responses with
   `Debug.Log` (`[Avatar] Sending Cookie: ...`, `Raw Response: ...`).
@@ -91,7 +101,7 @@ sessionid is the per-user credential — Dirk's "user key".
 - Passwords travel inside JSON-RPC params over HTTPS — acceptable,
   provided TLS is enforced server-side (client URLs are https/wss).
 - Keys never in GitHub: server stays off GitHub until secrets move to
-  environment variables and the repo can be private (§9).
+  environment variables and the repo can be private (§10).
 
 ## 3. JSON-RPC interface (EXISTS)
 
@@ -206,9 +216,10 @@ extensions:
 
 Form: `text, format=mp3, language_id, voice` (default voice `Kees`).
 Response: MP3 audio bytes. Client strips `.` and `?` from text before
-sending (workaround for synthesis artifacts). **INFERRED:** proxies
-Chatterbox (Cortex) or ElevenLabs depending on voice; `voice` is the
-same identifier `presona` returns.
+sending (workaround for synthesis artifacts). **CONFIRMED by Dirk:**
+proxies Chatterbox (Cortex) with ElevenLabs as load-based backup
+(§5.1); `voice` is the same identifier `presona` returns, and the
+gateway maps it to whichever provider actually synthesizes (§5.2).
 
 ### 4.3 STT — injected URL (Whisper-shaped)
 
@@ -270,11 +281,89 @@ Whisper STT and Ollama LLM — Dirk's own stack, already built:
   self-registration with the Yvonta API so the PHP backend can find
   and call the Cortex box).
 
-**Design consequence:** the PHP `llm.php`/`tts.php`/STT endpoints are
-almost certainly a **gateway** in front of Cortex (and possibly
-Grok/ElevenLabs): they add Api-Token auth, balance metering and persona
-injection, then proxy. Axon should call the same gateway or Cortex
-directly — **[DECISION]** in §7.
+**CONFIRMED by Dirk (2026-12-12):** the PHP `llm.php`/`tts.php`/STT
+endpoints are a **proxy/gateway**: Cortex (Whisper/Chatterbox/Ollama) is
+the primary backend, **Grok and ElevenLabs are backup depending on
+server load**. The gateway adds Api-Token auth, balance metering and
+clone-data injection (§5.2), then proxies. Axon calls the same gateway,
+never providers directly (§7) — so Axon needs no provider keys and no
+routing logic of its own.
+
+### 5.1 Load-based routing policy (proposed)
+
+Per stage (STT / LLM / TTS independently — a busy GPU can spill TTS to
+ElevenLabs while LLM stays on Ollama):
+
+| Stage | Primary (own) | Backup (cloud) | Spill signal |
+|---|---|---|---|
+| STT | Whisper (Cortex) | Grok STT | queue wait / realtime factor |
+| LLM | Ollama (Cortex) | Grok LLM | tokens/sec, queue depth, context size |
+| TTS | Chatterbox (Cortex) | ElevenLabs | synthesis latency vs audio length |
+
+- **Signals:** Cortex health endpoint (GPU util, queue depth, active
+  requests, p95 latency per stage) polled by the gateway every few
+  seconds, plus per-request timeout: if Cortex does not start answering
+  within a budget, retry on backup instead of queueing the user.
+  **[DECISION]** thresholds per stage — start conservative (spill early,
+  latency is the product) and tune from logs.
+- **Cost vs latency:** Cortex is fixed cost (own hardware), cloud is
+  per-use. Routing therefore prefers Cortex until predicted wait exceeds
+  a latency budget; credits (§8) are charged the same to the developer
+  regardless of route, Yvonta absorbs/absorbs-not the difference —
+  **[DECISION]** whether cloud-routed requests cost more credits.
+- **Stickiness:** within one conversation/session keep the same provider
+  per stage where possible (voice consistency for TTS above all: a clone
+  must not change voice mid-sentence; switch only between turns).
+- **Failure = spill:** Cortex down, model missing, or 5xx → backup
+  immediately; backup down → queue/error with honest client message.
+  Circuit breaker so a dead Cortex is not retried every request.
+- **Invisible outside:** same request/response shape, same streaming,
+  same errors. Client and Axon see nothing; only gateway logs/metrics
+  record route, latency and cost per request (needed for §8 metering
+  and for tuning thresholds).
+- **Privacy interaction:** spilling sends clone data to Grok/ElevenLabs
+  (§5.2) — routing must respect a per-clone/per-developer
+  "own-hardware only" flag, even if that means queueing.
+
+### 5.2 Clone data added to the API request (CONFIRMED + design)
+
+Dirk: "the clone data is added to the api request." The gateway, not the
+client, enriches provider requests with clone context:
+
+```
+client/Axon -> llm.php {personaName, personaVars, messages}
+gateway:  lookup clone (presona data + storage) by name+owner
+          render system prompt: personality/role + invars
+            (location, clothing, datetime, conversationpartner)
+          + selected memories / relationship notes
+          -> Cortex Ollama  OR  Grok        (routing §5.1)
+client/Axon -> tts.php {text, voice}
+gateway:  map voice -> Chatterbox voice file / ElevenLabs voice id
+          -> Cortex Chatterbox  OR  ElevenLabs
+```
+
+- **Where clone data lives:** persona record behind `presona`
+  (`owner, name, role, voice`) plus remote-storage items (§3.2) for
+  avatar/memory. The gateway is the only component that assembles the
+  full prompt; clients send `personaName` + `personaVars`/`invars` and
+  conversation messages only. That keeps personality/memory server-side
+  (not extractable from a shipped Unity build) and identical across
+  EgoLink, Aura/Axon and future clients.
+- **Memory selection** (proposed): gateway picks memories relevant to
+  partner/location/topic within a token budget; client never uploads
+  the whole memory store. Write-back via transcript/`putdata` (§7),
+  extraction server-side.
+- **Privacy/consent:** when routing spills to Grok/ElevenLabs, the
+  assembled prompt — personality, memories, conversation — leaves
+  Yvonta hardware. Design requirements: per-clone cloud-routing consent
+  (default **[DECISION]**: opt-in or opt-out), developer-visible setting
+  in EgoLink/dashboard, "own-hardware only" clones never spill (§5.1),
+  and no clone data in gateway logs beyond ids/counts.
+- **Voice identity:** one clone = one `voice` id in the API; gateway
+  holds both mappings (Chatterbox sample file, ElevenLabs voice id) so
+  backup routing does not change who the clone sounds like more than
+  unavoidable; voice cloning (§4.4) should create both when consent
+  allows.
 
 ## 6. Documentation vault (brief)
 
@@ -313,7 +402,7 @@ Corrections to the guessed contract in `axon-design.md` §5:
 6. **Transcripts/memory write-back** has no dedicated method; the
    available mechanism is `putdata` into a category (e.g.
    `memory/<clone>`), Base64 or plain text, with `permission`/`expire`
-   available. Dedicated memory methods are a finishing task (§8).
+   available. Dedicated memory methods are a finishing task (§9).
 7. **Avatar bodies** come from remote storage (`getdata body/avatar`)
    or Womb via the avatar endpoints — Axon itself probably never
    needs the GLB; clients (Aura/EgoLink) load it. Axon needs clone
@@ -337,7 +426,99 @@ Open point inside this flow: which calls need the session cookie for
 the server to know the user (§2.2). Until Dirk confirms, Axon forwards
 both credentials on every API call.
 
-## 8. What remains to finish the API (proposed order)
+## 8. Credits: developers buying usage (MISSING — the piece to build)
+
+Dirk: "The thing that is missing is buying credits for usage for
+developers that wanting to build an app for Unity/Yvonta API." The
+metering half exists (`balance` returns a `long`, §3.1); the buying
+half does not. Design:
+
+### 8.1 Accounts and tokens
+
+- **Developer account** = registered user (§3.1 `register`/`login`)
+  with a developer flag/role; the same account can also be an end user.
+- **Api-Token issuance:** dashboard (web page behind login) creates /
+  lists / revokes Api-Tokens per app; token shown once, stored hashed
+  server-side, scoped to the developer account. Every gateway request
+  with that token debits that developer's balance. **[DECISION]**
+  token per app vs per developer (recommend per app: revoke one app
+  without killing others; usage split per app).
+- End-user `sessionid` stays as is for user-scoped calls (avatar,
+  storage); AI usage always debits the token owner's balance, whoever
+  the end user is. That is the Unity-developer model: developer pays,
+  players play.
+
+### 8.2 Buying credits
+
+- **Payment provider [DECISION]:** recommend **Mollie** (Dutch, iDEAL
+  + cards + SEPA, easy PHP integration, EU VAT handling tools) or
+  **Stripe** (best developer tooling, Stripe Tax for EU VAT). Either
+  way: hosted checkout, webhook confirms payment, gateway credits the
+  balance only on verified webhook — never on client say-so.
+- **Credit packs:** fixed bundles (e.g. €10 / €25 / €100) plus optional
+  auto-top-up at low balance **[DECISION]**. Credits are prepaid
+  usage, not a subscription; expiry **[DECISION]** (recommend none or
+  ≥12 months, stated upfront).
+- **Invoicing/VAT:** EU B2C/B2B rules — invoice per purchase with VAT
+  number support for developers, reverse-charge for EU businesses;
+  let Mollie/Stripe generate invoices, store invoice id with the
+  purchase. Bookkeeping export (CSV) for Dirk.
+- **Sandbox:** new developer accounts get free test credits
+  **[DECISION: amount]**, rate-limited, maybe watermarked/limited
+  voices; test tokens separate from live tokens.
+
+### 8.3 Metering and debiting
+
+Charge per request type, same price regardless of Cortex/cloud route
+unless Dirk decides otherwise (§5.1):
+
+| Usage | Unit | Credits (placeholder — Dirk fills) |
+|---|---|---|
+| STT | per audio minute (rounded up to 6 s?) | ___ |
+| LLM | per 1k tokens in+out (model-dependent?) | ___ |
+| TTS | per 1k characters | ___ |
+| Voice cloning | per created voice | ___ |
+| Avatar generate | per generation | ___ |
+| Clothing/hair fit | per fit (or free) | ___ |
+| Storage | per MB-month (or free under quota) | ___ |
+
+**[DECISION]** credit unit: 1 credit = €0.01 is readable; or abstract
+credits with pack pricing. Pricing must cover cloud-backup cost at
+worst-case routing, not just Cortex cost.
+
+- **Reserve → settle:** before a request, check balance ≥ estimated
+  cost (reserve for streaming LLM/TTS); settle actual usage after;
+  refund/release on provider failure — a failed request never debits.
+- **Ledger:** append-only transactions table (purchase, debit, refund,
+  grant) with request id, token, stage, route (Cortex/cloud), units,
+  credits. `balance` = sum of ledger (cached). This is also the
+  developer's usage history and Dirk's cost insight per provider.
+- **Low balance:** warning thresholds (dashboard + optional email /
+  webhook), then hard stop with a clear error code the Unity SDK can
+  surface ("insufficient credits", distinct from auth errors);
+  in-flight session finishes its current turn, no mid-sentence cutoff.
+- **Abuse/rate limits:** per-token requests/minute and concurrency
+  caps by tier; balance check is the cost brake, rate limit is the
+  load brake (protects Cortex from one developer spilling everyone
+  to paid cloud).
+
+### 8.4 Developer surface
+
+- Dashboard: balance, buy credits, tokens (create/revoke), usage
+  graphs per app/stage/day, invoices, low-balance alerts.
+- API: `balance` exists; add JSON-RPC or REST for usage history and
+  token management only if dashboard needs it — dashboard-first is
+  enough to launch.
+- **EgoLink (Unity SDK) integration:** surface balance + low-credit
+  error in SDK callbacks; sample scene shows token setup; docs page:
+  get token → buy credits → set token in EgoLink → ship. Never ship
+  Dirk's own token in samples.
+- Axon sessions debit through the same gateway path (§7): realtime
+  voice is metered STT+LLM+TTS like any other request; no free lane.
+
+---
+
+## 9. What remains to finish the API (proposed order)
 
 1. **Confirm/document the real surface**: canonical host
    (`.net` vs `.com`), injected endpoint URLs, session scoping of
@@ -349,17 +530,23 @@ both credentials on every API call.
    `presona` fetch is proven), voice + avatar binding per persona.
 4. **Memory methods**: dedicated recall/store instead of raw `putdata`,
    or a documented category convention on top of remote storage.
-5. **Axon-facing pieces**: hello auth contract, transcript write-back,
+5. **Credits system (§8)**: developer tokens in dashboard, Mollie/Stripe
+   checkout + webhook, ledger + reserve/settle debiting in the gateway,
+   low-balance errors in EgoLink. This is the named missing piece and
+   the gate to outside developers.
+6. **Routing policy (§5.1)**: Cortex health signals, spill thresholds,
+   circuit breaker, per-clone cloud consent flag.
+7. **Axon-facing pieces**: hello auth contract, transcript write-back,
    balance check/debit semantics for realtime sessions, world
    definition storage.
-6. **Consistency pass**: one auth story (token vs cookie per endpoint
+8. **Consistency pass**: one auth story (token vs cookie per endpoint
    family, documented), error shapes (`code/message/data` everywhere),
    `presona`/`parrent_id` spelling kept or migrated with aliases,
    remove client-side secret logging in release builds.
-7. **Versioning**: `appapi/v2` exists; decide what v3 changes and keep
+9. **Versioning**: `appapi/v2` exists; decide what v3 changes and keep
    v2 working for shipped clients.
 
-## 9. Security notes
+## 10. Security notes
 
 - Server code contains passwords and stays off GitHub until secrets
   are environment variables; then a **private** repo. The zip-for-review
@@ -375,7 +562,7 @@ both credentials on every API call.
   defaults must be private, and `getdata` must enforce ownership
   server-side regardless of Api-Token.
 
-## 10. Coding style observations (EgoLink C#)
+## 11. Coding style observations (EgoLink C#)
 
 For future C# work in Dirk's projects, match EgoLink:
 
@@ -403,7 +590,7 @@ For future C# work in Dirk's projects, match EgoLink:
 - Mixed indentation in places (tabs/spaces, one unindented method in
   STT) — match the file you are in, don't reformat untouched files.
 
-## 11. Open questions for Dirk
+## 12. Open questions for Dirk
 
 1. Canonical host: `yvonta.net` or `yvonta.com`? Injected URLs for
    JSON-RPC, STT, voice clone, avatar endpoints?
@@ -413,14 +600,16 @@ For future C# work in Dirk's projects, match EgoLink:
    Is prompt assembly server-side via `invars`/`personaVars`?
 4. Where are personas created/edited today — admin page, database by
    hand, another client?
-5. `balance`: unit, what debits it, does Axon realtime need debiting?
-6. Cortex: API key header name; does PHP gateway proxy to Cortex, and
-   where do Grok/ElevenLabs plug in — same `llm.php`/`tts.php` by
-   model/voice name?
-7. Avatar endpoints: PHP proxy in front of Womb, or Womb directly?
+5. Credits (§8): payment provider Mollie or Stripe? Credit unit and
+   price table? Free test credits amount? Cloud-routed requests same
+   price or more? Credit expiry?
+6. Routing (§5.1): spill thresholds per stage; cloud-routing consent
+   default opt-in or opt-out per clone?
+7. Cortex: API key header name (gateway-to-Cortex credential).
+8. Avatar endpoints: PHP proxy in front of Womb, or Womb directly?
    POST form shape vs Womb GET wearables — align which way?
-8. Worlds: stored as remote-storage items, new tables/methods, or
+9. Worlds: stored as remote-storage items, new tables/methods, or
    Axon-side config for now?
-9. Memory: category convention on `putdata`, or dedicated methods?
-10. Sessionid lifetime and logout invalidation; Api-Token per app or
+10. Memory: category convention on `putdata`, or dedicated methods?
+11. Sessionid lifetime and logout invalidation; Api-Token per app or
     per developer/user?
