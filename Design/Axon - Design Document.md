@@ -71,6 +71,19 @@ details, it cross-references that document instead of duplicating it.
 > boundaries, defined on a map that Dirk adds later — no map API
 > exists yet, so the room model is abstract for now (§7.3).
 >
+> **Revision 2026-12-12 (night) — creatureid security +
+> latency (Dirk).** Two designs Dirk asked to have in the
+> documents: **creatureid security** (§11, full design in
+> `yvonta-api-design.md` §2.4) — 128-bit random, hashed at
+> rest, scoped to its Api-Token, revocable, never logged,
+> hello rate-limiting/lockout, optional short-lived
+> session-token exchange; must be in before outside
+> developers. And **latency** (§7.4) — under ~1 s from user
+> stops speaking to clone starts answering, instrument with
+> `E(...)` timestamps first, stream everything with
+> sentence-by-sentence TTS pipelining, warm connections,
+> co-location, listening/thinking state to hide the rest.
+>
 > How to read this document: every section separates **what exists in
 > the code today** from **what is designed/proposed**. Nothing proposed
 > here is built yet. Open decisions for Dirk are collected in §16 and
@@ -920,11 +933,56 @@ mic PCM ─▶ gateway STT ─▶ turn detection ─▶ gateway llm.php
 ```
 
 This is today's `app.c` pipeline shape — streaming, sentence-level —
-with the provider modules replaced by gateway calls (§5.3). Latency
-budget (target): end of user speech → first clone audio < 1.5 s.
-The budget now includes Axon→gateway→(Cortex|cloud) hops; measure
-gateway latency early (§15 step order) before promising numbers.
+with the provider modules replaced by gateway calls (§5.3).
 Sentence-level streaming is the key mechanism; keep it.
+
+**Latency (designed 2026-12-12).** Voice conversation dies
+above roughly a second of delay. **Target: under ~1 s** from
+the user stopping speaking to the clone starting to answer;
+over ~2 s feels broken. Every hop — client, Axon, PHP
+gateway, Cortex or cloud, back — spends part of that budget.
+The gateway's share is designed in `yvonta-api-design.md`
+§5.3; Axon's measures:
+
+- **Instrument first, measure before optimizing.** Timestamp
+  each boundary and log milliseconds via `E(...)` debug
+  logging: audio end received in Axon, request sent to
+  gateway, first LLM token back, first audio chunk back,
+  first PCM sent to client. One line per stage per turn.
+  Then fix the biggest number instead of guessing — expected
+  big spenders are LLM time-to-first-token and TTS, network
+  hops are small if co-located.
+- **Stream everything, never wait for complete results.**
+  STT partial transcripts while the user still talks (when
+  the gateway/Cortex supports them), LLM token streaming
+  (`llm.php` already streams), and **sentence-by-sentence TTS
+  pipelining**: start TTS on the first complete sentence
+  while the LLM is still generating the rest. The clone
+  starts speaking while it is still thinking — the single
+  biggest perceived-latency win, roughly halving it. Axon
+  sentence-splits the token stream and must not buffer a
+  turn into a complete response anywhere.
+- **Warm connections.** Persistent keep-alive connections
+  Axon → gateway (and gateway → Cortex, API side); no new
+  TLS handshake per request — a handshake costs 100–300 ms,
+  up to a third of the budget spent on nothing.
+- **Co-locate.** Axon, gateway and Cortex in the same
+  datacenter or region; another continent adds 80–150 ms
+  per round trip and the pipeline has several. (Deployment
+  §12; regional Axon later must keep this pairing.)
+- **Latency-aware spill.** Gateway load routing also spills
+  when Cortex queueing would break the budget, with session
+  stickiness so the voice never changes mid-conversation
+  (`yvonta-api-design.md` §5.1, §5.3). Axon sees nothing but
+  timing.
+- **Hide what is left.** A **listening/thinking state** in
+  the protocol (clone state, §7.2; packet type from the 7+
+  range, §10, **[DECISION]** exact shape with Aura/EgoLink):
+  the clone nods, blinks and shows thinking within ~200 ms
+  of speech end, which feels responsive even if the voice
+  starts at 900 ms. Aura already has the animation side.
+- **Order of work:** instrument → sentence pipelining →
+  warm connections / co-location (§15 steps 2 and 4).
 
 Barge-in: user speech during clone speech → abort gateway TTS/LLM
 streams, truncate turn, mark interruption in the transcript
@@ -1179,7 +1237,7 @@ Axon basic means most of this lives in the Yvonta API
   ids and reason codes, not credentials — `E(...)` debug output
   included), freed at teardown/bye. Note EgoLink currently logs
   the session cookie client-side — must be off in release builds
-  (`yvonta-api-design.md` §2.4); Axon must never start.
+  (`yvonta-api-design.md` §2.5); Axon must never start.
 - **Movement cannot be faked:** clients send intent, Axon
   integrates position (§7.2); room membership derives from
   authoritative position, so audio isolation (§7.3) cannot be
@@ -1191,6 +1249,15 @@ Axon basic means most of this lives in the Yvonta API
 - **Package validation + rate limits** at the socket gateway;
   per-session budgets (turns, audio seconds, chatter) enforced live;
   balance is the hard brake (§5.5).
+- **Hello brute-force protection:** `creatureid` is a bearer
+  credential (`yvonta-api-design.md` §2.4), so failed hello
+  attempts are **rate-limited with lockout, per connection
+  and per Api-Token**, making guessing slow and visible.
+  Axon forwards `apikey + creatureid` for validation and
+  never logs either (above); if the API adopts the
+  **short-lived session-token exchange**, Axon holds that
+  per-connection token instead of re-presenting the
+  long-lived creatureid, and it dies with the connection.
 - **Enforce what assembly gave you:** clone identity, world rules,
   autonomy level. Axon adds no permissions of its own and grants
   none the API didn't.
@@ -1202,9 +1269,19 @@ Axon basic means most of this lives in the Yvonta API
   within the token holder's app. Axon never sees passwords.
   Api-Token in a shipped client is extractable — app identification
   + metering key, not a user secret; `creatureid` scopes the user
-  inside that app and must be unguessable per user if it is to
-  authorize anything beyond presence (`yvonta-api-design.md` §2,
-  §10).
+  inside that app and is a bearer credential with a full
+  security design (`yvonta-api-design.md` §2.4, §10): at
+  least 128-bit random generated by the API at creature
+  creation (never developer-chosen or derived from user
+  id/email/counter), only a SHA-256 hash stored server-side,
+  shown once, scoped strictly to the issuing Api-Token pair,
+  revocable/rotatable without losing the clone, expiry/
+  last-used, never logged anywhere (grep all codebases for
+  credential logging; EgoLink session logging off in
+  release), TLS `wss`, constant-time hash compare, optional
+  short-lived session-token exchange. **Must be in before
+  outside developers** — issued creatureids cannot be taken
+  back afterwards.
 - **Authorization:** owner controls clone; stewards (family) with
   scoped rights; world owners moderate. Decided API-side; Axon
   enforces the assembled result.
@@ -1396,19 +1473,26 @@ step.
    style, §14): creature resolve, JSON-RPC (`presona`, `balance`,
    `getdata`/`putdata`) and gateway AI (`llm.php` stream,
    `tts.php` PCM 16000, STT), `apikey` forwarding, double error
-   convention. Mock gateway from EgoLink shapes for tests (§13) —
-   the test partner while Cortex is offline. Not yet wired into
-   the live path.
+   convention. **Warm keep-alive connections** to the gateway
+   from the start (§7.4 latency). Mock gateway from EgoLink
+   shapes for tests (§13) — the test partner while Cortex is
+   offline. Not yet wired into the live path.
 3. **Hello auth + session assembly.** Hello `apikey + creatureid`
    forwarded to the API; Axon assembles via creature resolve +
    `presona`/`balance` (§5.1), refuses cleanly on bad apikey/
-   unknown creature/unknown persona/zero balance; bye flushes and
-   leaves. Dev fallback (§5.6) keeps offline Santa working.
+   unknown creature/unknown persona/zero balance; **failed-hello
+   rate limiting + lockout** per connection and per Api-Token
+   (§11, creatureid security); bye flushes and leaves. Dev
+   fallback (§5.6) keeps offline Santa working.
 4. **Gateway voice path.** Clone runtime talks through `llm.php` /
    `tts.php` / STT instead of direct providers; sentence streaming
-   and barge-in abort preserved; credits debited by gateway,
-   insufficient-credits wind-down (§5.5). Santa becomes a persona
-   record. Legacy provider modules frozen to dev fallback.
+   and barge-in abort preserved; **latency instrumentation**
+   (`E(...)` timestamps per boundary, §7.4) lands with this
+   step, then **sentence-by-sentence TTS pipelining** tuned
+   from those numbers toward the under-~1 s target; credits
+   debited by gateway, insufficient-credits wind-down (§5.5).
+   Santa becomes a persona record. Legacy provider modules
+   frozen to dev fallback.
 5. **Transcript write-back.** `putdata` category convention,
    worker queue, §5.7 failure behavior (API down mid-session, queue
    bounds). Test against mock with injected downtime.
@@ -1471,8 +1555,10 @@ Still open, Axon-specific:
 
 1. Creature resolve: what API method takes `apikey + creatureid`
    and returns user/clone/world context? (API finishing work,
-   §5.1; mock implements the shape meanwhile.) Related: must
-   `creatureid` be unguessable per user (§11)?
+   §5.1; mock implements the shape meanwhile.) Creatureid
+   security is designed (§11, `yvonta-api-design.md` §2.4) —
+   remaining: expiry length, who may revoke, short-lived
+   session-token exchange in v1 or later?
 2. Movement numbers: tick rate (proposal 10 Hz), nearby radius
    (proposal 30 m), hearing radius (proposal 20 m), speed caps per
    state, attenuation curve (§7.2, §7.3) — tune with Aura/EgoLink.
@@ -1480,7 +1566,8 @@ Still open, Axon-specific:
    or rooms hide presence too (§7.3)? Map/room geometry format
    when Dirk adds the map API.
 3. STT partials: finalize-per-turn in v1, streaming partials when
-   gateway/Cortex supports them?
+   gateway/Cortex supports them? (Latency §7.4 wants partials;
+   v1 can still hit the budget with sentence pipelining.)
 4. Insufficient-credits UX: clone speaks a line, client shows error,
    or both? Exact wind-down behavior (§5.5)?
 5. Dev fallback (§5.6): keep after gateway path is proven (demo/
@@ -1501,7 +1588,8 @@ Still open, Axon-specific:
 12. Env prefix: keep `PERSONASERVER_*` or migrate to `AXON_*`? Brace
     style for new files (recommendation in §14)?
 13. JSON control payloads for types 7+ (welcome, subtitle, error,
-    …) — agree together with Aura and EgoLink (§10).
+    listening/thinking state for latency hiding §7.4, …) —
+    agree together with Aura and EgoLink (§10).
 14. First world to build after Santa: family home, village, memorial
     garden?
 
@@ -1535,7 +1623,12 @@ integrates position, direction, speed, acceleration and
 animation/state, and replies with nearby participants only. Rooms
 are hard audio-isolation boundaries (map API later, abstract room
 model now), and TTS volume adapts to distance, gain applied per
-recipient in Axon. Transcripts are written back via `putdata`;
+recipient in Axon. `creatureid` is secured as a bearer
+credential (128-bit random, hashed, scoped, revocable, never
+logged, hello rate-limited — in before outside developers),
+and the voice path is latency-designed: under ~1 s from
+speech end to clone answer, instrumented first, streamed
+sentence-by-sentence. Transcripts are written back via `putdata`;
 worlds and realities, presence and conversation scheduling are
 Axon's live work, with definitions and data owned by the API.
 Build order: Yvonta API first, then Axon — proposed first Axon
