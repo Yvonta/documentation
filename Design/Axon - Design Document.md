@@ -30,8 +30,8 @@ details, it cross-references that document instead of duplicating it.
 >   **`sessionid` cookie** (the user key). No Bearer tokens.
 >   See `yvonta-api-design.md` §2.
 > - There is **no session-start endpoint**. Axon assembles its session
->   context from `presona(name, invars)` + `getdata` + `balance` /
->   `isloggedin` (§5).
+>   context from creature resolve + `presona(name, invars)` +
+>   `getdata` + `balance` (§5).
 > - The API is a **proxy**: Cortex (Whisper/Chatterbox/Ollama) primary,
 >   **Grok and ElevenLabs as backup depending on server load**, routing
 >   invisible outside the gateway (`yvonta-api-design.md` §5.1). Axon
@@ -48,6 +48,29 @@ details, it cross-references that document instead of duplicating it.
 > - Build order per Dirk: **Yvonta API first, then Axon, then Womb,
 >   then Aura** (§15).
 
+> **Revision 2026-12-12 (evening) — Dirk's protocol, movement and
+> style decisions.** Hello stays exactly as Aura prepared it:
+> `BUSPACKAGEMT_HELLO` (type **5**) with packed
+> `apikey[128] + creatureid[128]`. **`creatureid` is not a session
+> id** and no `sessionid` field is added: it is a token identifying
+> the user *within the Api-Token holder's app*; Axon forwards
+> `apikey + creatureid` to the Yvonta API to resolve user/clone/
+> session context (§5.1, §10). **Bye is new**: type **6**,
+> `BUSPACKAGEMT_BYE`, empty payload. Audio is **PCM 16000**
+> everywhere (the Yvonta API does not support it yet; implementing
+> it is API-side work, §9). Cortex is currently offline, so Axon is
+> built and tested with debug logging via `log.h`'s `E(...)` macro
+> and a mock gateway while Dirk sets Cortex up in the cloud
+> (§5.6, §13). Dirk's C style rules are now stated as the contract
+> in §14. New design: Axon **maintains avatar/user state
+> authoritatively** inside a reality — position, direction, speed,
+> acceleration, animation/player-or-clone state — clients send
+> movement intent, Axon integrates and replies with nearby
+> participants only (§7.2); **TTS volume adapts to distance**
+> (§7.3); **rooms** inside a world are hard audio-isolation
+> boundaries, defined on a map that Dirk adds later — no map API
+> exists yet, so the room model is abstract for now (§7.3).
+>
 > How to read this document: every section separates **what exists in
 > the code today** from **what is designed/proposed**. Nothing proposed
 > here is built yet. Open decisions for Dirk are collected in §16 and
@@ -79,8 +102,8 @@ thinnest part of it:
   and talk to Axon over WebSockets. EgoLink already speaks to Axon
   today — without auth (§2.4, §10).
 - **Axon** is the live moment: it accepts a client connection, takes
-  the `Api-Token` + `sessionid` + persona name from the hello,
-  forwards them to the Yvonta API to assemble the session, then runs
+  `apikey` + `creatureid` from the hello, forwards them to the
+  Yvonta API to resolve user/clone/session context, then runs
   that session — audio pipeline through the gateway, presence in a
   world, conversation routing, lip-sync data — and reports transcripts
   back. When the session ends, Axon forgets. Nothing of value is
@@ -108,7 +131,7 @@ Design goals, in order:
    owns no data.
 2. **Real-time conversation feel** — low latency from speech to spoken
    reply, streaming at every stage, barge-in (interrupt the clone by
-   speaking). The gateway hop is part of the latency budget (§7.3);
+   speaking). The gateway hop is part of the latency budget (§7.4);
    load-based routing in the gateway exists partly to protect it.
 3. **No providers in Axon** — one AI interface: the Yvonta API
    gateway. Cortex vs Grok/ElevenLabs, clone-data injection, voice
@@ -184,15 +207,24 @@ offset 12  uint32  payloadlen
 offset 16  uint8   payload[4096]
 ```
 
-Frames are padded to a fixed 4112 bytes on the EgoLink side. Package
-types in use today (`app.c`): `1` = text/chat, `2` = PCM audio chunk,
-`3` = audio stream finished (finalize STT turn). Server sends chat
-text and PCM audio back — currently **broadcast to all connected
-clients** (`WEBSOCKETSERVER_SENDCHATALL`, `SENDPCMALL`), and user
-audio is relayed to *others* (`SENDPCMOTHERS`), which already hints
-at multi-user rooms. **There is no auth in the socket today**: no
-token, no sessionid, no hello payload, in either EgoLink or Aura.
-Adding the hello is new protocol work for Axon and both clients (§10).
+Frames are padded to a fixed 4112 bytes on the EgoLink side. The
+shared type enum lives in **Aura** today (`BUSPACKAGEMT` in Aura's
+`buspackage.h`): `0` none, `1` chat, `2` PCM, `3` end-of-stream
+(finalize STT turn), `4` movement, `5` hello. Aura also defines
+`BUSPACKAGEHELLO` — packed `apikey[128] + creatureid[128]`, 256
+bytes — and `WEBSOCKETCLIENT_SENDHELLO`, called on connect,
+currently with empty credentials and with an ordering bug (called
+before `is_connected` is set, so the hello is never queued; an
+Aura-side fix for later). **Axon has none of these definitions
+yet**: no `BUSPACKAGEMT` enum, no `BUSPACKAGEHELLO`, `app.c`
+dispatches raw numbers `1`/`2`/`3` and handles neither movement
+`4` nor hello `5`. There is no bye type anywhere yet. Server sends
+chat text and PCM audio back — currently **broadcast to all
+connected clients** (`WEBSOCKETSERVER_SENDCHATALL`, `SENDPCMALL`),
+and user audio is relayed to *others* (`SENDPCMOTHERS`). **There
+is no auth in the socket today** in either EgoLink or Aura. The
+framing matches exactly between Axon and Aura; Axon's protocol
+definitions and dispatch are behind Aura's (§10).
 
 ### 2.3 Configuration today
 
@@ -218,9 +250,10 @@ the answer lands in one place.
   prompt. Every connected client talks to the same Santa, and hears
   every reply.
 - **No identity.** No auth in the socket at all. Anyone who can reach
-  port 8079 can talk, unmetered. (Fix: hello with `Api-Token` +
-  `sessionid`, forwarded to the Yvonta API, §5 — Axon still grows no
-  auth system of its own.)
+  port 8079 can talk, unmetered. (Fix: hello type 5 with
+  `apikey + creatureid`, forwarded to the Yvonta API, §5 — Axon
+  still grows no auth system of its own. Aura's prepared hello and
+  its ordering bug are noted in §2.2.)
 - **Direct provider calls with keys in Axon config.** Grok and
   ElevenLabs are called from Axon with env-var keys, bypassing the
   gateway, its clone-data injection, its load-based routing and its
@@ -231,9 +264,10 @@ the answer lands in one place.
   clone's memory can live there.
 - **No worlds yet.** `APP` has `world`, `room`, `goal` fields and
   `WSSESSION` has position/velocity/animation/pose — the seeds are
-  there, unused. The API has no world methods yet either
-  (`yvonta-api-design.md` §7 point 8); worlds are joint finishing
-  work (§7.1).
+  there, unused. The API has no world methods and no map API yet
+  either (`yvonta-api-design.md` §7 point 8); worlds, rooms and the
+  map are joint finishing work (§7.1–§7.3). Movement type `4`
+  exists in Aura's enum; Axon does not handle it yet.
 - **Protocol validation is thin** (payload length / magic / version
   must be checked server-side; the same class of bug was found in
   Aura).
@@ -253,32 +287,34 @@ Yvonta API, voiced through the gateway like every other clone.
 
 | Concern | Yvonta API (system of record + gateway) | Axon (realtime runtime) |
 |---|---|---|
-| Accounts, Api-Tokens, sessionid | **Owns**: `register`/`login`/`logout`, token issue/revoke | Receives both credentials in hello, forwards them, never stores them beyond the session |
-| Sessions | **Owns** user sessions (`sessionid`); session records/usage as designed in `yvonta-api-design.md` §7–§8 | Holds the live connection + runtime state for the session's duration only |
+| Accounts, Api-Tokens, sessionid, creatureid | **Owns**: `register`/`login`/`logout`, token issue/revoke, resolving `creatureid` (user token within the Api-Token holder's app — **not** a session id) | Receives `apikey + creatureid` in hello, forwards them, never stores them beyond the session |
+| Sessions | **Owns** user sessions (`sessionid` for app/API calls) and resolving hello `apikey + creatureid` to user/clone/session context; session records/usage as designed in `yvonta-api-design.md` §7–§8 | Holds the live connection + runtime state for the session's duration only; the socket hello carries no `sessionid` |
 | Clones | **Owns**: persona record behind `presona` (`owner, name, role, voice`), personality, memory, avatar in remote storage | Knows clone name, owner, voice id for the live session; sends `personaName`/`personaVars` and lets the gateway inject clone data |
 | Worlds & rules | **Owns** definitions — today only as remote-storage items; dedicated methods are finishing work (`yvonta-api-design.md` §9) | Hosts live realities from those definitions; enforces rules during the session |
 | Permissions/consent | **Owns**: who may talk to/embody/steward a clone, world membership, cloud-routing consent | Enforces the answer it was given for this session; decides nothing itself |
 | AI providers | **Owns**: proxy to Cortex primary, Grok/ElevenLabs load-based backup; all provider keys stay in the gateway; clone data added to the request server-side | Calls gateway `llm.php`/`tts.php`/STT with the session's `Api-Token`; no provider keys, no routing, no prompt assembly |
 | Credits/billing | **Owns**: developer credits, metering, `balance`, ledger (`yvonta-api-design.md` §8) | Its gateway calls debit the token owner like any client's; checks balance, handles insufficient-credits gracefully (§5.5) |
 | Audio pipeline | Gateway stages STT→LLM→TTS behind form endpoints | **Owns** the live conversation: turn-taking, streaming to/from clients, barge-in, subtitles, lip-sync data |
-| Presence & conversation routing | — | **Owns** live positions/poses, who talks to whom, scheduler |
+| Presence, movement & conversation routing | Owns world/map/room definitions (map API later, §7.3) | **Owns** authoritative live state: position, direction, speed, acceleration, animation/player-or-clone state; nearby-only updates; room/distance audio routing; who talks to whom, scheduler |
 | Load balancing | Knows accounts/worlds; capacity policy as designed | Hosts realities; reports load; accepts or refuses new realities/sessions |
 
 Rule of thumb: **if it must survive an Axon restart, it is not
 Axon's.** If Axon crashes, clients reconnect, re-present
-`Api-Token` + `sessionid`, and Axon re-assembles the session from the
+`apikey` + `creatureid` in hello, and Axon re-assembles the session from the
 API (§5). The worst loss is the current unreported utterance — which
 is why transcript write-back is frequent (§5.4), not only at session
 end.
 
 ### 3.2 What Axon keeps in memory (and only in memory)
 
-Per live session: connection state, the two credentials (for
-forwarding on gateway/API calls), clone identity (`owner, name,
-voice` from `presona`), persona name + vars, conversation history
-window (messages Axon itself sent/received — the gateway adds clone
-data on top), presence state, balance snapshot. Per reality:
-participants, scheduler state, world rules copy. All of it is a cache
+Per live session: connection state, `apikey + creatureid` (for
+forwarding on gateway/API calls), resolved user/clone identity
+(`owner, name, voice` from `presona`), persona name + vars,
+conversation history window (messages Axon itself sent/received —
+the gateway adds clone data on top), authoritative movement state
+(position, direction, speed, acceleration, animation/state, room
+membership), balance snapshot. Per reality: participants and their
+movement state, rooms, scheduler state, world rules copy. All of it is a cache
 of Yvonta API data with a lifetime of one session/reality (§5.4
 caching rules). Axon writes nothing to disk except logs. Notably
 absent, by design: system prompts, memories, provider keys, avatar
@@ -305,7 +341,7 @@ The price, honestly: Axon depends on the Yvonta API at session start
 and on the gateway for every AI turn. §5.7 defines failure behavior
 so that dependency degrades gracefully instead of breaking
 conversations mid-sentence. The gateway hop also adds latency versus
-today's direct provider calls; §7.3 budgets for it.
+today's direct provider calls; §7.4 budgets for it.
 
 ---
 
@@ -313,15 +349,15 @@ today's direct provider calls; §7.3 budgets for it.
 
 ```
    Aura / EgoLink client
-        │  1. WS connect, hello = Api-Token + sessionid
-        │     + personaName + invars (+ world?)
+        │  1. WS connect, hello (type 5) = apikey + creatureid
+        │     movement intent (type 4), bye (type 6, empty)
         ▼
 ┌──────────────────────────────────────────────────────────────────┐
 │ AXON  (thin realtime runtime, near-stateless, no database)       │
 │                                                                  │
 │  ┌────────────┐   ┌───────────────────────────────────────────┐  │
 │  │  Gateway   │──▶│  Reality (live world instance)            │  │
-│  │  validate  │   │   presence, conversation scheduler,       │  │
+│  │  validate  │   │   authoritative movement, rooms,          │  │
 │  │  package,  │   │   rules enforcement (rules from API)      │  │
 │  │  route to  │   └──────────────────┬────────────────────────┘  │
 │  │  reality   │   ┌──────────────────▼────────────────────────┐  │
@@ -331,16 +367,16 @@ today's direct provider calls; §7.3 budgets for it.
 │        │          └──────────────────┬────────────────────────┘  │
 │  ┌─────▼──────────────────────────────▼───────────────────────┐  │
 │  │  Yvonta API client  (yvontaapi.c/.h)                       │  │
-│  │  JSON-RPC: presona, balance, isloggedin, getdata/putdata   │  │
-│  │  Gateway AI: llm.php (stream), tts.php, STT                │  │
-│  │  credentials forwarded: Api-Token header, sessionid Cookie │  │
+│  │  JSON-RPC: creature resolve, presona, balance, getdata/putdata   │  │
+│  │  Gateway AI: llm.php (stream), tts.php/STT PCM 16000                │  │
+│  │  apikey forwarded as Api-Token header; creatureid resolved │  │
 │  └─────┬──────────────────────────────────────────────────────┘  │
 └────────┼─────────────────────────────────────────────────────────┘
          │  2. HTTPS, appapi/v2/  (same API EgoLink uses)
          ▼
 ┌──────────────────────────────────────────────────────────────────┐
 │ YVONTA API  (PHP gateway + system of record)                     │
-│  accounts · Api-Tokens · sessionid · presona · remote storage   │
+│  accounts · Api-Tokens · creatureid resolve · presona · storage  │
 │  (avatar GLBs Base64, memory/world items) · balance/credits     │
 │  clone-data injection · metering · load-based routing          │
 │        │ primary                    │ backup by load            │
@@ -360,8 +396,12 @@ Core concepts:
   account's credits, whoever the end user is
   (`yvonta-api-design.md` §8.1). In Dirk's own apps, Dirk is the
   developer.
-- **User** — a person with an account; identified by `sessionid`
-  from `login`/`register` (`yvonta-api-design.md` §2.2).
+- **User** — a person with an account. On app/API calls they are
+  identified by `sessionid` from `login`/`register`
+  (`yvonta-api-design.md` §2.2); on the Axon socket they are
+  identified by **`creatureid`**, a token for the user *within the
+  Api-Token holder's app*. The two are different credentials for
+  different surfaces; hello carries `apikey + creatureid` only.
 - **Clone / persona** — a digital person stored in the Yvonta API:
   persona record (`owner, name, role, voice`), body in remote
   storage, memories as storage items today. A clone exists
@@ -375,15 +415,16 @@ Core concepts:
   methods are built (`yvonta-api-design.md` §7 point 8, §9). Axon
   hosts the live reality from whatever definition it fetched.
 - **Reality** — one running instance (shard) of a world inside an
-  Axon process: live simulation with its own participants, presence
-  state, and conversation scheduler. A popular world runs as several
+  Axon process: live simulation with its own participants,
+  authoritative movement state, rooms, and conversation scheduler. A popular world runs as several
   realities, possibly on several Axon hosts; each reality is a unit
   of load balancing (§8). *World = definition (Yvonta API), reality
   = running copy (Axon).*
 - **Session** — one client connection attached to a reality as a
-  user-visitor or as the owner/puppeteer of a clone. The user session
-  (`sessionid`) lives in the Yvonta API; the live connection lives
-  in Axon.
+  user-visitor or as the owner/puppeteer of a clone, opened by
+  hello (`apikey + creatureid`) and closed by bye (type 6, empty
+  payload) or disconnect. Identity resolution lives in the Yvonta
+  API; the live connection and movement state live in Axon.
 - **Conversation** — a turn-taking exchange between participants
   (user↔clone, clone↔clone, group). Owned live by the reality's
   scheduler (§7); its transcript is written back to the API (§5.4).
@@ -406,38 +447,65 @@ the Yvonta API; Axon never sees it.
 
 ### 5.1 Hello and session assembly
 
-1. Client connects to Axon (WebSocket, `persona-protocol`) and sends
-   hello: **`Api-Token` + `sessionid` + `personaName` + `invars`**
-   (location, clothing, datetime, conversationpartner — the same
-   vars `presona` takes), plus optionally a world name/id. This
-   hello does not exist yet in EgoLink or Aura; it is new protocol
-   work for all three (§10).
-2. Axon forwards the credentials to the Yvonta API and assembles the
-   session from existing calls:
-   - `isloggedin` and/or `balance` — is the user session valid, is
-     there credit to talk? (Which calls need the `sessionid` cookie
-     for the server to know the user is an open API question,
-     `yvonta-api-design.md` §2.2; until Dirk confirms, Axon forwards
-     **both** credentials on every API call, exactly as EgoLink
-     forwards them per call family.)
+1. Client connects to Axon (WebSocket, `persona-protocol`) and its
+   first package is hello: type **5** (`BUSPACKAGEMT_HELLO`),
+   payload the packed `BUSPACKAGEHELLO` exactly as Aura prepared
+   it — `apikey[128] + creatureid[128]`, 256 bytes, strings
+   NUL-padded/truncated to the fixed fields. No `sessionid` field,
+   no persona name, no invars in the hello; the struct does not
+   grow. **`creatureid` is not a session id**: it is a token
+   identifying the user within the Api-Token holder's app (the
+   developer's own user numbering, scoped by `apikey`). EgoLink
+   needs this hello added; Aura has it prepared but must fix the
+   `SENDHELLO` ordering bug and send real credentials (§2.2, §10).
+2. Axon forwards `apikey + creatureid` to the Yvonta API to
+   resolve user/clone/session context, and assembles the session
+   from existing calls:
+   - **Resolve creature** — `apikey` (as `Api-Token` header) +
+     `creatureid` → which user, which clone/persona, which world
+     (if any) this connection is. Honest gap: no proven API method
+     takes `creatureid` today — `presona` takes a persona *name*.
+     A creature-resolve step (new method, or `presona` extended) is
+     API finishing work; until it lands, the mock gateway (§5.6,
+     §13) implements the resolve shape so Axon can be built and
+     tested. What Axon must never do is invent identity locally.
+   - `balance` — is there credit to talk? (Metering debits the
+     Api-Token owner, §5.5.)
    - `presona(personaName, invars)` → `{owner, name, role, voice}` —
-     the clone exists, who owns it, which voice speaks.
+     the clone exists, who owns it, which voice speaks. Persona
+     name and invars come from the resolved context / world rules,
+     not from the hello.
    - `getdata` for what the live session needs from remote storage:
-     memory items for write-back conventions, world definition items
-     if entering a world. **Not** the avatar GLB — clients load that
-     themselves.
-3. If any check fails — invalid token, expired `sessionid`, unknown
-   persona, balance at zero — Axon relays a clean error (reason code
-   from the API where available) and closes. Axon never guesses
-   identity and never falls back to a default persona in production
-   (§5.6 dev fallback excepted).
+     memory items for write-back conventions, world definition
+     items if entering a world. **Not** the avatar GLB — clients
+     load that themselves.
+   Note what is *not* forwarded: there is no `sessionid` on the
+   socket, so Axon forwards none. `sessionid` remains the app/API
+   login credential (`yvonta-api-design.md` §2.2); if an API call
+   Axon needs turns out to require it, that is an API-side scoping
+   question to solve with `apikey + creatureid`, not by growing
+   the hello.
+3. If any check fails — invalid apikey, unknown creatureid,
+   unknown persona, balance at zero — Axon relays a clean error
+   (reason code from the API where available) and closes. Axon
+   never guesses identity and never falls back to a default persona
+   in production (§5.6 dev fallback excepted).
 4. Axon joins/creates the reality for the world (or a private
-   one-to-one reality for a plain clone conversation), instantiates
-   the clone runtime, and sends welcome: session/reality assignment,
-   clone name/voice, world info the client needs to render.
-5. Conversation runs through the gateway (§5.3). The Yvonta API is
-   in the AI path by design — it is the gateway — but never in the
-   presence/turn-taking path, which stays inside Axon.
+   one-to-one reality for a plain clone conversation), spawns the
+   participant with initial movement state (§7.2), instantiates the
+   clone runtime, and sends welcome: session/reality assignment,
+   clone name/voice, world info the client needs to render, and
+   the participant's starting position/state.
+5. Conversation runs through the gateway (§5.3); movement runs
+   inside Axon (§7.2). The Yvonta API is in the AI path by design —
+   it is the gateway — but never in the movement/presence/
+   turn-taking path, which stays inside Axon.
+6. Client ends the session with bye: type **6**
+   (`BUSPACKAGEMT_BYE`), **empty payload**. Axon flushes transcript
+   write-back, removes the participant from the reality (others
+   nearby get a leave update), frees credentials and state. A
+   dropped connection without bye is handled identically, just
+   detected later (timeout/close callback).
 
 ### 5.2 What Axon needs vs. what the API gives today
 
@@ -445,19 +513,21 @@ Checklist of session needs, mapped to reality:
 
 | Axon needs | Real API today | Gap |
 |---|---|---|
-| Validate app + user | `Api-Token` header + `sessionid` cookie; `isloggedin` | Session scoping of JSON-RPC calls unconfirmed (`yvonta-api-design.md` §2.2) |
+| Validate app + user | Hello `apikey + creatureid`; `apikey` forwards as `Api-Token` header | **Creature-resolve method missing**: no proven API call takes `creatureid` (user token within the token holder's app, not a session id); `presona` takes a name. API finishing work; mock implements it meanwhile (§5.1) |
 | Clone identity + voice | `presona(name, invars)` → `owner, name, role, voice` | Clone CRUD missing; persona creation/editing is API finishing work |
 | Clone personality/memories in prompt | Injected server-side by gateway from `personaName`/`personaVars` (§5.3) | Memory recall selection designed, not proven (`yvonta-api-design.md` §5.2) |
 | Avatar/wearables to render | Remote storage `avatar/body|clothing|hair` Base64 GLB; client loads | None for Axon (it never touches GLBs) |
 | Quota / credits | `balance` → `long`; metering in gateway | Buying credits missing (§5.5, `yvonta-api-design.md` §8) |
 | Transcript/memory write-back | `putdata` into a category, `permission`/`expire` available | Dedicated memory methods missing; category convention needed |
 | World definition/rules | Remote-storage items only; `usersplaying` hint in `userstats` | World methods missing — joint design (§7.1) |
-| Presence, scheduler, realities | — | Axon's own job (§7, §8); API only stores definitions |
+| Presence, movement, rooms, scheduler, realities | World/map/room definitions later (no map API yet) | Axon's own job (§7, §8); API only stores definitions |
 
 ### 5.3 The AI path: gateway only
 
-Every AI stage is a gateway call with the session's `Api-Token`
-(and `sessionid` cookie forwarded until scoping is confirmed):
+Every AI stage is a gateway call with the session's `apikey`
+forwarded as the `Api-Token` header (plus `creatureid` where the
+gateway needs the user scope; no `sessionid` exists on the socket
+to forward):
 
 - **STT** — gateway STT endpoint (Whisper-shaped form: `file`,
   `model`, `response_format`, `language` →
@@ -474,10 +544,12 @@ Every AI stage is a gateway call with the session's `Api-Token`
 - **TTS** — `POST /appapi/v2/tts.php`, form
   `text, format, language_id, voice` with the `voice` from
   `presona`; gateway maps voice to Chatterbox sample or ElevenLabs
-  voice id. Response format today is MP3 to EgoLink; Axon wants
-  streamable PCM for playback + lip-sync **[DECISION]** — gateway
-  format options vs. decode in Axon. Prefer PCM from the gateway;
-  Axon should not grow an MP3 decoder if it can avoid it.
+  voice id. **Decided (Dirk, 2026-12-12): PCM 16000 everywhere** —
+  PCM s16le mono 16 kHz on the socket, into STT, and out of TTS.
+  The Yvonta API does not support PCM 16000 yet (today EgoLink gets
+  MP3); implementing it is API-side work, and Axon does not grow an
+  MP3 decoder or a resampler to work around it. Until it lands,
+  the mock gateway speaks PCM 16000 (§5.6, §13).
 
 Axon cannot tell — and must not care — whether Cortex or cloud
 served a turn. Voice consistency across a route switch, cloud
@@ -527,7 +599,7 @@ the realtime edge of that system:
 - **Metering is automatic:** STT/LLM/TTS gateway calls debit the
   Api-Token owner per request, reserve→settle with refund on
   provider failure. No free lane for Axon, including clone↔clone
-  chatter — the scheduler's budgets (§7.4) are cost control, and the
+  chatter — the scheduler's budgets (§7.5) are cost control, and the
   balance is the hard brake.
 - **Running out mid-session:** gateway returns the distinct
   insufficient-credits error; Axon finishes the current turn if
@@ -545,10 +617,21 @@ the realtime edge of that system:
   starting clone↔clone chatter, so a reality full of clones cannot
   burn a developer's balance unnoticed.
 
-### 5.6 Dev/test mode without Yvonta API
+### 5.6 Dev/test mode, mock gateway, Cortex offline
 
-For local development (today's Santa), Axon may run with a **dev
-fallback**: if explicitly enabled by env var, a hello without valid
+Cortex is currently offline while Dirk sets it up in the cloud,
+and the gateway's PCM 16000 support does not exist yet — so Axon
+is built against a **mock gateway** (§13) implementing the real
+shapes: creature resolve, `presona`, `balance`, `llm.php` stream,
+`tts.php` returning PCM 16000, STT, refusal and
+insufficient-credits cases. Debug output goes through `log.h`'s
+`E(...)` macro (expands to `LOG_MSG(...)`; no separate level
+macros exist) — hello/bye, movement ticks, nearby sets, room
+changes and gain decisions are all `E(...)`-logged in dev builds
+so Dirk can watch the reality think. No scattered `printf`.
+
+For local development (today's Santa), Axon may also run with a
+**dev fallback**: if explicitly enabled by env var, a hello without valid
 credentials gets a built-in test persona and the legacy direct
 provider path (today's `PERSONASERVER_*` behavior, `grokstt` /
 `grokllm` / `elevenlabstts` / `ollama`). This must be off by default,
@@ -569,7 +652,7 @@ persona record in the API, voiced through the gateway.
   presence running, queues transcript write-back, and retries
   assembly/AI calls with backoff. Existing presence-only interaction
   (movement, chat text relay) may continue **[DECISION]**.
-- **Invalid/expired credentials, unknown persona, zero balance:**
+- **Invalid apikey, unknown creatureid, unknown persona, zero balance:**
   refusal reason relayed to client; Axon logs reason code, not
   credentials.
 - **Malformed API response:** refuse or end the turn cleanly, log
@@ -582,7 +665,7 @@ persona record in the API, voiced through the gateway.
   retries, tight enough for conversation feel **[DECISION]** values
   from measured gateway latency.
 - **Axon process crash:** clients reconnect (to any Axon host),
-  re-present credentials + persona, Axon re-assembles from the API,
+  re-present `apikey + creatureid` in hello, Axon re-assembles from the API,
   conversation resumes from stored transcript. Resident clones
   re-enter their reality on next session/reality start
   **[DECISION]** who re-starts an empty reality with resident clones
@@ -597,9 +680,9 @@ auth module, no provider clients:
 
 | Component | Responsibility | Builds on |
 |---|---|---|
-| **Gateway (socket)** | Accept WebSocket connections, read hello (`Api-Token` + `sessionid` + persona), assemble session via API client, route to a reality, validate every package, rate-limit. | `websocketserver`, `wssessionmanager` |
-| **Yvonta API client** | HTTPS client for the real API: JSON-RPC (`presona`, `balance`, `isloggedin`, `getdata`/`putdata`), gateway AI (`llm.php` stream, `tts.php`, STT). Forwards credentials; worker queue so write-back never blocks audio. | new: `yvontaapi.c/.h` (libcurl + cjson, both already linked) |
-| **Reality** | One live world instance: presence (positions, poses), participants, conversation scheduler, enforcement of rules fetched from API, tick loop. | new: `reality.c/.h`; seeds: `APP.world/room`, `WSSESSION` position fields |
+| **Gateway (socket)** | Accept WebSocket connections, read hello (type 5, `apikey + creatureid`), assemble session via API client, route to a reality, dispatch movement (type 4) and bye (type 6), validate every package, rate-limit. | `websocketserver`, `wssessionmanager`, shared `buspackage` definitions (§10) |
+| **Yvonta API client** | HTTPS client for the real API: creature resolve, JSON-RPC (`presona`, `balance`, `getdata`/`putdata`), gateway AI (`llm.php` stream, `tts.php`/STT at PCM 16000). Forwards `apikey + creatureid`; worker queue so write-back never blocks audio. | new: `yvontaapi.c/.h` (libcurl + cjson, both already linked) |
+| **Reality** | One live world instance: authoritative movement state (position, direction, speed, acceleration, animation/state), rooms, nearby-only updates, spatial audio routing, participants, conversation scheduler, rules enforcement, tick loop. | new: `reality.c/.h`; seeds: `APP.world/room`, `WSSESSION` position fields |
 | **Clone runtime** | One clone's live presence in a reality: persona name/vars, voice id, history window, turn-taking state. Stateless across sessions; no prompt assembly (gateway does it). | generalizes today's `app.c` pipeline per clone, minus provider ownership |
 | **Bus** | Internal message passing between socket gateway, realities, clone runtimes, write-back queue. | `bus`, `packagering` |
 | **Legacy provider modules** | `grokstt`, `grokllm`, `ollama`, `elevenlabstts`, `chatterboxtts`, `llmmanager` — dev fallback only (§5.6), then retired in a cleanup step once the gateway path is proven. Not extended further. | existing, frozen |
@@ -627,7 +710,7 @@ Threading model (proposed, keep it boring):
 
 ---
 
-## 7. Worlds, rules, presence, conversation (proposed)
+## 7. Worlds, rules, movement, rooms, conversation (proposed)
 
 ### 7.1 Worlds and rules
 
@@ -635,14 +718,16 @@ A world is a themed 3D place where clones live and users visit: e.g.
 a family home, a village, the North Pole workshop (Santa's world
 already exists as a persona!), a memorial garden. The 3D geometry is
 client-side (Aura/EgoLink load the scene); Axon owns *who is there,
-where they stand, who talks to whom, and enforcing the rules it
-fetched*.
+where they stand and how they move, who hears whom, who talks to
+whom, and enforcing the rules it fetched*.
 
-Honest status: **the API has no world methods yet**
-(`yvonta-api-design.md` §7 point 8). Until dedicated methods exist,
-world definitions are remote-storage items (category convention
-**[DECISION]**), fetched with `getdata` at reality start. Dedicated
-world/clone/memory methods are API finishing work
+Honest status: **the API has no world methods and no map API yet**
+(`yvonta-api-design.md` §7 point 8). Dirk adds the map later. Until
+dedicated methods exist, world definitions are remote-storage items
+(category convention **[DECISION]**), fetched with `getdata` at
+reality start; rooms are defined abstractly (§7.3) so the reality
+can enforce them before the map format exists. Dedicated
+world/clone/memory/map methods are API finishing work
 (`yvonta-api-design.md` §9 steps 3, 4, 7) and land in the build
 order before Axon worlds (§15). Axon must not invent a parallel
 world store to work around this.
@@ -663,7 +748,8 @@ and stored in the Yvonta API, enforced live by the reality:
     "turn_timeout_seconds": 20
   },
   "content": { "family_friendly": true, "languages": ["nl", "en"] },
-  "presence": { "movement": "walk", "personal_space_m": 0.8 },
+  "presence": { "movement": "walk", "personal_space_m": 0.8,
+                "nearby_radius_m": 30, "hearing_radius_m": 20 },
   "memory": { "clones_remember_visitors": true, "owner_can_read_transcripts": true }
 }
 ```
@@ -679,19 +765,151 @@ the world's authority, their gateway calls debit an agreed token
 (world owner? developer? **[DECISION]** — credits make this a real
 question, §5.5), and transcripts are written back the same way.
 
-### 7.2 Presence
+### 7.2 Presence and authoritative movement
 
-The reality tracks each participant: position, facing, velocity,
-animation, pose — exactly the fields already seeded in `WSSESSION`.
-Clients send movement updates; the reality validates (speed limits,
-world bounds, personal space, from the rules) and broadcasts deltas
-to nearby participants only (interest management: you receive
-updates for participants within radius R, not the whole world).
-Presence state is live-only; it is not written to the API except as
-aggregate load. Tick rate proposal: 10 Hz presence, event-driven
-conversation. **[DECISION]** numbers to tune with Aura/EgoLink.
+Axon maintains the state of every avatar and user inside a
+reality. The server is authoritative: clients do not send
+positions, they send **movement intent** — "go left 1, top 1" in
+Dirk's words: a desired direction/steering input, not a teleport.
+Per participant (user or clone) the reality tracks:
 
-### 7.3 The voice pipeline (per speaking clone)
+- **position** (x, y, z in world meters),
+- **direction** (facing heading; movement direction derives from
+  intent + facing per world rules),
+- **speed** (current, m/s) and **acceleration** (how speed changes
+  toward the intent's target speed — ramp up/down, no instant
+  full-speed starts),
+- **animation / player-or-clone state** (idle, walking, running,
+  sitting, speaking, listening, … — the state clients animate
+  from; speaking/listening set by the conversation scheduler,
+  §7.5),
+- **room membership** (§7.3, derived from position),
+- identity: creature/clone id, name, voice — from session assembly
+  (§5.1).
+
+Simulation: fixed tick (proposal 10 Hz movement/presence,
+event-driven conversation; **[DECISION]** tune with Aura/EgoLink).
+Each tick Axon integrates every participant: intent → target
+velocity (direction × speed cap from world rules) → acceleration
+toward it → new position. Validation is inherent in the model —
+a client cannot move faster than the rules allow, because the
+client never states a position. Bounds, personal space and
+collision need the map; until the map API exists (§7.3) the
+reality enforces speed caps, world bounds rectangle and personal
+space only, and collision is added when the map lands. Clones move
+by the same simulation: scheduler/world logic sets their intent
+(walk to a visitor, wander, go sit), so clone and user movement
+are one code path.
+
+**Nearby-only updates (interest management).** The server replies
+with the positions/states of **nearby** users and clones only —
+participants within `nearby_radius_m` (world rule, proposal 30 m)
+of the receiver — never the whole world. Each tick (or on change)
+a client receives the nearby set: who entered, who left, and
+updated state for who moved. This bounds bandwidth and CPU per
+client regardless of world population, and it is also a privacy
+property: you cannot track someone across the world. Clients
+interpolate between updates (position + velocity + acceleration
+are sent precisely so interpolation/extrapolation is smooth at
+10 Hz); the server state remains the truth clients converge to.
+
+Wire shape (§10): movement is package type **4**
+(`BUSPACKAGEMOVEMENT`, already in Aura's enum). Client→server
+payload is intent; server→client payload is the nearby state list.
+Proposed packed structs (final field order agreed with
+Aura/EgoLink in the step that builds it):
+
+```c
+/* client -> server: movement intent ("go left 1, top 1") */
+typedef struct __attribute__((packed)) buspackagemoveinput {
+    float inputx;      /* strafe intent, -1..1 (left/right)   */
+    float inputz;      /* forward intent, -1..1 (top/bottom)  */
+    float heading;     /* desired facing, radians             */
+    uint8_t state;     /* requested state: idle/walk/run/sit  */
+    uint8_t reserved[3];
+} BUSPACKAGEMOVEINPUT;
+
+/* one participant in a server -> client nearby update */
+typedef struct __attribute__((packed)) buspackagemovestate {
+    uint32_t creature; /* participant id within the reality   */
+    float px, py, pz;  /* position, meters                    */
+    float heading;     /* facing direction, radians           */
+    float speed;       /* current speed, m/s                  */
+    float acceleration;/* current acceleration, m/s^2         */
+    uint8_t state;     /* animation / player-or-clone state   */
+    uint8_t room;      /* room id, 0 = outdoors/no room       */
+    uint16_t reserved;
+} BUSPACKAGEMOVESTATE;
+
+/* server -> client: header + count x BUSPACKAGEMOVESTATE,
+   count capped so the package fits the 4096-byte payload
+   (nearest participants first when capped) */
+```
+
+Presence state is live-only; it is not written to the API except
+as aggregate load. Join/leave and room changes ride the same
+nearby mechanism (a participant appearing/disappearing from the
+nearby set), so clients need no separate presence protocol.
+
+### 7.3 Rooms and spatial audio
+
+**Rooms.** A reality/world contains rooms, defined on the map:
+"if a user or clone is inside a room, audio cannot go out or in"
+(Dirk). A room is a hard audio-isolation boundary that overrides
+distance: two participants 2 m apart on opposite sides of a room
+wall hear nothing of each other; two participants across a large
+room hear each other by distance (§ below). There is **no map API
+yet** — Dirk adds the map later — so the room model is designed
+abstractly now and bound to the map format when it lands:
+
+- **Room**: `roomid` (0 = outdoors/no room), name, bounds/shape
+  (placeholder: axis-aligned box `min/max` xyz until the map
+  defines real geometry), rules overrides optional (who may enter,
+  clone autonomy inside).
+- **Membership** is derived, never claimed: each tick, a
+  participant's room = the room whose bounds contain their
+  authoritative position (§7.2). Clients cannot fake membership.
+- **Doors/openings** are a later refinement: an opening between
+  rooms (or room↔outdoors) that lets audio pass with attenuation
+  when open. v1 is binary: same room = audio by distance,
+  different room (or one in, one out) = no audio.
+- **Presence visibility across rooms** **[DECISION]**: proposal —
+  nearby updates (§7.2) still show participants in adjacent rooms
+  if within radius (you see them through the doorway/window
+  rendering is the client's problem), but audio is isolated
+  regardless. Alternative: rooms also hide presence. Dirk decides
+  when the map lands; audio isolation is decided already.
+
+**Spatial audio — TTS volume by distance.** Clone speech (and
+relayed user voice) is not broadcast at one volume: the volume a
+listener hears adapts to the distance between speaker and
+listener, inside the room rule above. Design:
+
+- **Hearing set first**: a speaker's audio goes only to listeners
+  in the same room (or both outdoors) **and** within
+  `hearing_radius_m` (world rule, proposal 20 m). Outside that:
+  not sent at all — bandwidth and privacy both win.
+- **Attenuation curve**: gain falls with distance, proposal
+  `gain = clamp(1 / (1 + d), 0, 1)` shaped so conversation at
+  1–2 m is near full, 5 m clearly quieter, radius edge near
+  silent; exact curve **[DECISION]** tuned by ear with Aura.
+  Subtitles follow the same hearing set (you read what you could
+  hear), with the same room isolation.
+- **Where gain is applied — recommendation: in Axon, per
+  recipient.** PCM is 16000 mono s16le; scaling samples by a gain
+  per recipient is a few integer multiplies per chunk, and Axon
+  already routes per recipient. The client then just plays what
+  it receives — Aura, EgoLink and future clients all sound the
+  same, and no client can "turn up" a conversation it should
+  barely hear. Alternative (gain metadata in the PCM sub-header,
+  client applies) is noted for stereo/direction panning later;
+  panning by relative direction is explicitly a later step, mono
+  distance gain is v1.
+- **Clone↔clone chatter** obeys the same rules: nearby visitors
+  in the room hear it at distance volume; the scheduler's budgets
+  (§7.5) still bound how much chatter happens at all.
+
+### 7.4 The voice pipeline (per speaking clone)
 
 ```
 mic PCM ─▶ gateway STT ─▶ turn detection ─▶ gateway llm.php
@@ -722,7 +940,7 @@ audio (RMS/peak). Optionally Axon can send viseme timing with PCM if
 the gateway ever provides alignment. Phase 1: client-side vowel
 detection only (exists). Phase 2: server hints.
 
-### 7.4 Who talks to whom (scheduler)
+### 7.5 Who talks to whom (scheduler)
 
 The reality's conversation scheduler decides turns so clones don't
 all speak at once and conversations feel alive, within world rules
@@ -737,8 +955,8 @@ and credit reality (§5.5):
   from world events), then cools down. Cost control: clone-clone
   chatter is the main credit driver — budget per reality
   (turns/minute) enforced by Axon, hard brake is the token balance.
-  Only nearby visitors hear audio; transcript still written back if
-  rules allow.
+  Only nearby visitors in the same room hear audio, at distance
+  volume (§7.3); transcript still written back if rules allow.
 - **Group:** one floor-holder at a time per group; others listen
   (their history window receives the transcript; the gateway still
   injects each clone's own data per call). Interruption rules by
@@ -747,7 +965,7 @@ and credit reality (§5.5):
   detection; scheduler can inject world events ("it starts to snow")
   as conversation seeds via `personaVars`.
 
-### 7.5 Personality and memory — not Axon's job anymore
+### 7.6 Personality and memory — not Axon's job anymore
 
 Earlier drafts had Axon assembling the prompt from session context.
 That is **removed**: clone data is added to the API request
@@ -781,7 +999,8 @@ Axon enforces locally.
 Note the two different load problems, solved in two different
 places: **AI load** (GPU/provider capacity) is balanced by the
 gateway's Cortex/cloud routing (`yvonta-api-design.md` §5.1);
-**presence/conversation load** (participants, scheduler, sockets) is
+**presence/movement/conversation load** (participants, simulation
+tick, nearby sets, scheduler, sockets) is
 balanced by realities across Axon processes. Axon never balances AI
 load and the gateway never balances presence.
 
@@ -825,10 +1044,11 @@ deployment, not redesign.
 ### 8.4 Failure behavior
 
 Covered in §5.7. Summary: API down at hello → no new sessions.
-Gateway down mid-session → honest error, presence continues,
+Gateway down mid-session → honest error, movement/presence continues,
 write-back queues. Credits out → graceful wind-down (§5.5). Axon
 crash → reconnect anywhere, re-assemble, resume from stored
-transcript. Client disconnect → transcript flushed; clone stays in
+transcript. Bye (type 6) or disconnect → transcript flushed, participant removed
+from nearby sets; clone stays in
 world (resident) or leaves (visitor), per world rules.
 
 ---
@@ -853,15 +1073,16 @@ code already uses, now against the gateway):
 - **LLM:** chat stream with token/sentence/complete callbacks →
   cancel (abort HTTP). History window owned by clone runtime (live
   RAM); long-term memory is gateway-injected, never Axon's.
-- **TTS:** submit sentence → read audio blocks with sentence pointer
-  (subtitles) → abort on barge-in. Format **[DECISION]** (§5.3):
-  PCM preferred, MP3 only if gateway cannot do better.
+- **TTS:** submit sentence → read PCM 16000 audio blocks with
+  sentence pointer (subtitles) → abort on barge-in. Format decided:
+  PCM 16000 from the gateway (§5.3); no MP3 decoder in Axon.
 
-Audio format contract: PCM s16le mono on the socket. Sample rate
-**[DECISION]**: 16 kHz everywhere inside Axon (Whisper/Chatterbox
-native territory); resample only at client/gateway boundaries that
-demand otherwise. TTS output rate from the gateway must be pinned
-down in the same decision.
+Audio format contract, decided by Dirk (2026-12-12): **PCM 16000
+everywhere** — PCM s16le mono 16 kHz on the socket, into gateway
+STT, out of gateway TTS, no resampling inside Axon. The Yvonta API
+does not support PCM 16000 yet; implementing it is API-side work
+(§5.3). Per-recipient distance gain (§7.3) is applied to these
+samples in Axon before sending.
 
 What happens to the existing provider modules: frozen as dev
 fallback (§5.6), not extended, retired in a cleanup step once the
@@ -880,55 +1101,67 @@ recorded in the API (§11).
 Cost/quality routing: gateway policy, invisible to Axon
 (`yvonta-api-design.md` §5.1). Axon's only routing-adjacent duties:
 timeouts that tolerate spill, aborts that actually abort, retries
-that don't double-debit (§5.5), and scheduler budgets (§7.4).
+that don't double-debit (§5.5), and scheduler budgets (§7.5).
 
 ---
 
-## 10. Protocol (proposed evolution of buspackage)
+## 10. Protocol (buspackage, evolved)
 
 Keep buspackage: shared with Aura and EgoLink, simple, adequate.
-Evolve it carefully. The headline change: **hello auth is new
-protocol work** — today the socket has no auth at all in any client
-(`yvonta-api-design.md` §4.6).
+The type enum already exists in Aura; Axon adopts the shared
+definitions instead of raw numbers. Decided types (Dirk,
+2026-12-12):
 
-- **Hello carries credentials:** first package from client = hello
-  with `Api-Token` + `sessionid` + `personaName` + `invars`
-  (+ optional world). Axon assembles the session from the API (§5.1)
-  before any audio is accepted. No hello, no session (dev fallback
-  excepted, §5.6). EgoLink and Aura both need this hello; coordinate
-  the change across all three codebases in one step (§15).
-- **Validate everything:** magic, version, `payloadlen ≤ 4096`, type
-  known. Reject and count violations; disconnect repeat offenders.
+| Type | Name | Direction | Payload |
+|---|---|---|---|
+| 0 | `BUSPACKAGEMT_NONE` | — | — |
+| 1 | `BUSPACKAGEMT_CHAT` | both | text |
+| 2 | `BUSPACKAGEMT_PCM` | both | PCM 16000 s16le mono chunk + speaker sub-header |
+| 3 | `BUSPACKAGEMT_ENDSTREAM` | client→server | end of speech turn |
+| 4 | `BUSPACKAGEMT_MOVEMENT` | both | client→server: `BUSPACKAGEMOVEINPUT` intent; server→client: nearby `BUSPACKAGEMOVESTATE` list (§7.2) |
+| 5 | `BUSPACKAGEMT_HELLO` | client→server | `BUSPACKAGEHELLO`: `apikey[128] + creatureid[128]` |
+| 6 | `BUSPACKAGEMT_BYE` | client→server | **empty** |
+| 7+ | welcome, subtitle, clone state, world event, error, ping/pong, join/leave, conversation control, redirect | mostly server→client | JSON control payloads; exact numbers agreed with Aura/EgoLink in the step that adds them |
+
+Rules:
+
+- **Hello first:** first package from a client must be hello
+  (type 5). `creatureid` is a token identifying the user within
+  the Api-Token holder's app — **not a session id**; no
+  `sessionid` field is added to the struct, ever. Axon forwards
+  `apikey + creatureid` to the Yvonta API and assembles the
+  session (§5.1) before any audio or movement is accepted. No
+  hello, no session (dev fallback excepted, §5.6). Aura's hello
+  exists but is never sent today (ordering bug + empty
+  credentials, §2.2 — Aura-side fix); EgoLink needs hello added.
+- **Bye ends it:** type 6, empty payload, flush + leave + free
+  (§5.1 step 6). Disconnect without bye is equivalent.
+- **Axon adopts the shared definitions:** `BUSPACKAGEMT` enum,
+  `BUSPACKAGEHELLO`, movement structs (§7.2) added to Axon's
+  `buspackage.h` matching Aura byte-for-byte; dispatch by enum,
+  no raw `1`/`2`/`3` in `app.c`.
+- **Validate everything:** magic, version, `payloadlen ≤ 4096`,
+  type known, hello payload exactly 256, bye payload exactly 0,
+  movement input finite and clamped to -1..1. Reject and count
+  violations; disconnect repeat offenders.
 - **Versioning:** `version` field actually set (today often 0);
   server accepts current and previous; hello negotiates.
-- **Serial:** per-connection sequence for ordering/loss detection.
-- **Types:** keep 1=text, 2=PCM, 3=end-of-speech. Add (proposal):
-  `4` hello/auth (credentials + persona), `5` welcome
-  (session+reality assignment, clone/world info), `6` presence
-  update, `7` presence delta (others), `8` subtitle,
-  `9` clone state (speaking/listening/animation/pose), `10` world
-  event, `11` error (incl. API refusal reason and
-  insufficient-credits), `12` ping/pong, `13` join/leave world,
-  `14` conversation control (address clone, barge-in),
-  `15` redirect (placement, if §8.2 any-Axon model is chosen).
-  Control payloads as JSON (cjson already linked); audio stays binary
-  PCM. **[DECISION]** exact type numbers together with Aura/EgoLink.
-- **Addressing:** packages gain sender/recipient identity inside
-  payload JSON for control, and PCM packages carry speaker clone id
-  in a small fixed sub-header, so clients can spatialize audio per
-  clone in 3D. Today PCM is anonymous broadcast — that must end
-  before multi-clone worlds.
+- **Serial:** per-connection sequence for ordering/loss detection;
+  movement updates are latest-wins (a dropped tick is replaced by
+  the next, never retransmitted).
+- **Addressing:** PCM packages carry speaker participant id in a
+  small fixed sub-header; gain is already applied per recipient
+  by Axon (§7.3), so clients play as received. Today PCM is
+  anonymous broadcast — that ends with rooms/distance routing.
 - **Backpressure:** per-session send ring (`packagering` exists);
-  slow client drops presence deltas first, audio second, never
-  blocks the reality.
+  slow client drops movement updates first, audio second, never
+  blocks the reality tick.
 - **No CRUD over this protocol:** clone/world/account/credit
   management is app ↔ Yvonta API. Axon's protocol is live
-  conversation and presence only.
+  conversation, movement and presence only.
 - **Spelling is protocol:** `presona` and `parrent_id` on the API
-  side, existing buspackage field names on the socket side — spelled
-  exactly, renamed only in coordinated migrations (§14).
-
----
+  side, `creatureid`/`apikey` field names on the socket side —
+  spelled exactly, renamed only in coordinated migrations (§14).
 
 ## 11. Security, privacy, safety (proposed)
 
@@ -937,16 +1170,21 @@ Axon basic means most of this lives in the Yvonta API
 
 **In Axon**
 
-- **Forward, don't judge:** credentials are validated by the API
-  during session assembly (§5.1). Axon accepts no session without
-  successful `presona`/`isloggedin`/`balance` answers (dev fallback
-  excepted, §5.6). Axon→API over HTTPS.
-- **Credentials in RAM only:** `Api-Token` and `sessionid` held for
+- **Forward, don't judge:** `apikey + creatureid` are validated by
+  the API during session assembly (§5.1). Axon accepts no session
+  without successful resolve/`presona`/`balance` answers (dev
+  fallback excepted, §5.6). Axon→API over HTTPS.
+- **Credentials in RAM only:** `apikey` and `creatureid` held for
   forwarding during the session; never on disk, never in logs (log
-  ids and reason codes, not credentials), freed at teardown. Note
-  EgoLink currently logs the session cookie client-side — must be
-  off in release builds (`yvonta-api-design.md` §2.3); Axon must
-  never start.
+  ids and reason codes, not credentials — `E(...)` debug output
+  included), freed at teardown/bye. Note EgoLink currently logs
+  the session cookie client-side — must be off in release builds
+  (`yvonta-api-design.md` §2.4); Axon must never start.
+- **Movement cannot be faked:** clients send intent, Axon
+  integrates position (§7.2); room membership derives from
+  authoritative position, so audio isolation (§7.3) cannot be
+  bypassed by a modified client. Nearby-only updates also mean a
+  client never receives positions outside its radius.
 - **TLS (wss)** in production — libwebsockets supports it; plain ws
   only on localhost/dev. Credentials in hello make this mandatory,
   not optional. (EgoLink already uses `wss://`.)
@@ -960,10 +1198,13 @@ Axon basic means most of this lives in the Yvonta API
 **In the Yvonta API (Axon depends on it)**
 
 - **Auth:** accounts, Api-Token issue/revoke, `sessionid` lifetime
-  and invalidation, password hashing. Axon never sees passwords.
+  and invalidation, password hashing, and resolving `creatureid`
+  within the token holder's app. Axon never sees passwords.
   Api-Token in a shipped client is extractable — app identification
-  + metering key, not a user secret; `sessionid` is the real user
-  credential (`yvonta-api-design.md` §10).
+  + metering key, not a user secret; `creatureid` scopes the user
+  inside that app and must be unguessable per user if it is to
+  authorize anything beyond presence (`yvonta-api-design.md` §2,
+  §10).
 - **Authorization:** owner controls clone; stewards (family) with
   scoped rights; world owners moderate. Decided API-side; Axon
   enforces the assembled result.
@@ -1014,7 +1255,7 @@ Axon basic means most of this lives in the Yvonta API
   gateway call latency/errors per stage, write-back queue depth,
   insufficient-credits refusals), health endpoint. Latency per
   pipeline stage — conversation feel is the product, and gateway
-  latency is now part of it (§7.3).
+  latency is now part of it (§7.4).
 - **Backups:** none for Axon (nothing stored). Backups, export and
   restore are Yvonta API concerns. Axon hosts are cattle: replace,
   don't repair.
@@ -1023,19 +1264,25 @@ Axon basic means most of this lives in the Yvonta API
 
 ## 13. Testing (proposed)
 
-- **Unit:** parsers (`commons`), buspackage validation, hello
-  parsing, JSON-RPC/gateway response parsing (including the double
+- **Unit:** parsers (`commons`), buspackage validation (hello
+  exactly 256, bye exactly 0, movement clamping), hello parsing,
+  movement integration (intent → acceleration → position, speed
+  caps), nearby-set selection, room membership, distance gain,
+  JSON-RPC/gateway response parsing (including the double
   `code/message/data` convention), scheduler turn logic.
-- **Contract:** mock Yvonta API implementing the real shapes —
-  `presona`, `balance`, `isloggedin`, `getdata`/`putdata`,
-  `llm.php` stream, `tts.php`, STT, refusal and
-  insufficient-credits cases, downtime → Axon behavior for every
-  §5.7 failure mode, without real credentials or credits. Build the
-  mock from EgoLink's proven shapes, not from imagination.
+- **Contract:** mock Yvonta API/gateway implementing the real
+  shapes — creature resolve, `presona`, `balance`,
+  `getdata`/`putdata`, `llm.php` stream, `tts.php` returning
+  **PCM 16000**, STT, refusal and insufficient-credits cases,
+  downtime → Axon behavior for every §5.7 failure mode, without
+  real credentials or credits. This mock is the test partner
+  while Cortex is offline (§5.6). Build it from EgoLink's proven
+  shapes, not from imagination; debug via `E(...)` logs.
 - **Integration:** mock gateway (scripted STT/LLM/TTS responses) →
   full conversation without cloud keys, GPU or credit spend;
-  Aura/EgoLink protocol simulator (headless client) for hello auth,
-  presence and conversation tests.
+  Aura/EgoLink protocol simulator (headless client) for hello/bye,
+  movement intent → nearby updates, room audio isolation,
+  distance gain and conversation tests.
 - **Load:** simulated realities with N clones chattering; measure
   scheduler budgets, write-back queue behavior, gateway latency
   under load, and credit burn rate per reality before real users do.
@@ -1049,31 +1296,51 @@ Axon basic means most of this lives in the Yvonta API
 
 New code must look like Dirk wrote it. Observed conventions in Axon (and Aura):
 
-**Conventions to follow**
+**Dirk's style rules (stated by Dirk, 2026-12-12 — the contract):**
 
-- Pure C11, one module per `.c/.h` pair, module prefix in every public name:
-  `MODULE_FUNCTION`, `MODULE` struct, `MODULE_CREATE` / `MODULE_DESTROY`.
-- Function names and types in `UPPERCASE_WITH_UNDERSCORES`; local variables
-  lowercase; the object pointer is `v` in member functions.
-- `BOOL` / `TRUE` / `FALSE` from `commons.h`; early returns on NULL/invalid.
-- Constructor pattern: `malloc` → NULL check → `memset` 0 → init → return `v`;
-  on failure free what was allocated and return NULL. Destructor NULL-safe.
-- Callback-driven streaming (token/sentence/complete; audio block handler).
+- **Function names are CAPITALS:** `FILENAME_FUNCTIONNAME` — the
+  only underscore is the one after the filename; the function part
+  has no underscores. Example: `YVONTAAPI_CREATE`,
+  `YVONTAAPI_SENDHELLO`, `REALITY_TICK`.
+- **Each `.h`/`.c` file group simulates a class** (C has no
+  classes): it has **one typedef struct** holding the properties
+  of all functions in that file group, and the struct name is the
+  filename in CAPITALS. Example: `yvontaapi.h/.c` → `YVONTAAPI`,
+  `reality.h/.c` → `REALITY`. Protocol data structs in
+  `buspackage.h` (`BUSPACKAGE`, `BUSPACKAGEHELLO`, movement
+  structs) are the existing exception: wire format, not a class.
+- **Headers use `#pragma once`**, not `#ifndef` include guards.
+- **The properties variable is always lowercase `v`** (short for
+  variables): member functions take `MODULE *v` as first parameter
+  and use `v->...` throughout. Not `client`, not `config`, not
+  `session` — `v`.
+- Pure C11, one module per `.c/.h` pair, `MODULE_CREATE` /
+  `MODULE_DESTROY` lifecycle.
+- `BOOL` / `TRUE` / `FALSE` from `commons.h`; early returns on
+  NULL/invalid.
+- Constructor pattern: `malloc` → NULL check → `memset` 0 → init →
+  return `v`; on failure free what was allocated and return NULL.
+  Destructor NULL-safe.
+- Callback-driven streaming (token/sentence/complete; audio block
+  handler).
 - Function-pointer tables where a switch is needed (`llmmanager`
-  pattern) — a style reference now; provider switching itself lives
-  in the gateway, not Axon (§9).
-- Configuration via `COMMONS_GETENVIROMENTOR(name, default)`; fail loudly.
-- Logging via `E(...)` macro / `log` module, not scattered `printf`
-  (except `main`'s log callback itself).
-- `#pragma once` headers; includes grouped: system, then project.
-- Blank line between statements is common in Dirk's hand-written files; braces
-  on their own line in older files (`main.c`, `app.c` style), compact K&R in
-  some newer provider files. **[DECISION]** pick one brace style for new code —
-  recommendation: match the file you are editing; new files use the
-  brace-on-own-line style of `main.c`/`clonemanager.c`.
-- Comments: short, explaining *why*; Dutch comments exist and are fine.
-- Small modules, no framework, dependencies only: pthread, libwebsockets,
-  libcurl, cjson. No database, no provider SDKs.
+  pattern) — a style reference now; provider switching itself
+  lives in the gateway, not Axon (§9).
+- Configuration via `COMMONS_GETENVIROMENTOR(name, default)`; fail
+  loudly.
+- Logging/debug via the `E(...)` macro from `log.h` (`LOG_MSG`),
+  not scattered `printf` (except `main`'s log callback itself).
+- Includes grouped: system, then project. Blank line between
+  statements is common in Dirk's hand-written files; braces on
+  their own line in older files (`main.c`, `app.c` style), compact
+  K&R in some newer provider files. **[DECISION]** pick one brace
+  style for new code — recommendation: match the file you are
+  editing; new files use the brace-on-own-line style of
+  `main.c`/`clonemanager.c`.
+- Comments: short, explaining *why*; Dutch comments exist and are
+  fine.
+- Small modules, no framework, dependencies only: pthread,
+  libwebsockets, libcurl, cjson. No database, no provider SDKs.
 
 **Defects, not style — do not copy**
 
@@ -1111,21 +1378,32 @@ step.
 
 **Axon steps (after the API pieces they depend on):**
 
-1. **Protocol hardening + addressing.** Validate buspackage
-   server-side; set version/serial; PCM/chat carry speaker id; send
-   to session/others instead of broadcast-all where a recipient is
-   known. No behavior change for Santa. (Aura/EgoLink updated in
-   same step where shapes change.)
-2. **Yvonta API client + mock.** `yvontaapi.c/.h`: JSON-RPC
-   (`presona`, `balance`, `isloggedin`, `getdata`/`putdata`) and
-   gateway AI (`llm.php` stream, `tts.php`, STT), credential
-   forwarding, double error convention. Mock API from EgoLink shapes
-   for tests (§13). Not yet wired into the live path.
-3. **Hello auth + session assembly.** Hello carries `Api-Token` +
-   `sessionid` + `personaName` + `invars`; Axon assembles via
-   `presona`/`balance`/`isloggedin` (§5.1), refuses cleanly on bad
-   credentials/unknown persona/zero balance. EgoLink + Aura hello
-   in the same step. Dev fallback (§5.6) keeps offline Santa working.
+1. **Buspackage definitions + hello/bye + movement state**
+   (proposed first Axon step). Axon adopts the shared definitions
+   from Aura: `BUSPACKAGEMT` enum (hello 5, movement 4), adds
+   `BUSPACKAGEHELLO` (`apikey[128] + creatureid[128]`) and **bye
+   type 6, empty payload**; dispatch by enum instead of raw
+   numbers; validate every package server-side (hello exactly
+   256, bye exactly 0, `payloadlen ≤ 4096`); set version/serial.
+   Movement state per participant (position, direction, speed,
+   acceleration, animation/state) with authoritative integration
+   of client intent and nearby-only state replies (§7.2), debug
+   via `E(...)`. No AI behavior change for Santa; hello is parsed
+   and logged, session assembly lands in step 3. Aura `SENDHELLO`
+   ordering fix + real credentials, EgoLink hello, in the same
+   step where shapes change.
+2. **Yvonta API client + mock gateway.** `yvontaapi.c/.h` (Dirk's
+   style, §14): creature resolve, JSON-RPC (`presona`, `balance`,
+   `getdata`/`putdata`) and gateway AI (`llm.php` stream,
+   `tts.php` PCM 16000, STT), `apikey` forwarding, double error
+   convention. Mock gateway from EgoLink shapes for tests (§13) —
+   the test partner while Cortex is offline. Not yet wired into
+   the live path.
+3. **Hello auth + session assembly.** Hello `apikey + creatureid`
+   forwarded to the API; Axon assembles via creature resolve +
+   `presona`/`balance` (§5.1), refuses cleanly on bad apikey/
+   unknown creature/unknown persona/zero balance; bye flushes and
+   leaves. Dev fallback (§5.6) keeps offline Santa working.
 4. **Gateway voice path.** Clone runtime talks through `llm.php` /
    `tts.php` / STT instead of direct providers; sentence streaming
    and barge-in abort preserved; credits debited by gateway,
@@ -1137,10 +1415,14 @@ step.
 6. **Per-clone runtime.** `app.c` pipeline generalized: N clones,
    each with own persona/vars/history window; user talks to *a*
    clone, not *the* server. No provider keys, no prompts in Axon.
-7. **One world, one reality.** World definition + rules fetched from
-   API storage (or world methods if API step landed), presence
-   (position/pose/animation deltas), join/leave, proximity audio
-   addressing. Clients render multiple clones.
+7. **One world, one reality, rooms + spatial audio.** World
+   definition + rules fetched from API storage (or world methods
+   if API step landed); movement state from step 1 becomes
+   multi-participant with nearby sets; rooms (abstract model
+   §7.3 until Dirk's map API lands) as hard audio isolation;
+   TTS/voice volume by distance, gain applied per recipient in
+   Axon; join/leave via nearby set. Clients render multiple
+   clones.
 8. **Conversation scheduler.** Clone↔clone chatter with budgets,
    group floor control, barge-in polish, world events. Resident
    clones voiced under world authority; credit ownership decided
@@ -1167,22 +1449,36 @@ auth/billing in Axon (API owns them).
 ## 16. Open decisions for Dirk
 
 Answered since the previous revision — removed: API key vs user key
-semantics (`Api-Token` = app/developer, `sessionid` = user,
-`yvonta-api-design.md` §2); session-start contract (doesn't exist,
-assemble from `presona`/`getdata`/`balance`, §5.1); provider keys
-handed to Axon (never — gateway proxy, §9); provider defaults/
-fallback in Axon (gateway routing policy, `yvonta-api-design.md`
-§5.1); prompt/memory assembly location (gateway server-side, §7.5);
-Whisper service shape in Axon (Cortex, behind gateway).
+semantics (`Api-Token` = app/developer, `sessionid` = user on
+app/API calls, `yvonta-api-design.md` §2); session-start contract
+(doesn't exist, assemble from creature resolve +
+`presona`/`balance`, §5.1); provider keys handed to Axon (never —
+gateway proxy, §9); provider defaults/fallback in Axon (gateway
+routing policy, `yvonta-api-design.md` §5.1); prompt/memory
+assembly location (gateway server-side, §7.6); Whisper service
+shape in Axon (Cortex, behind gateway).
+
+Answered 2026-12-12 evening (Dirk) — removed: hello payload shape
+(stays `apikey[128] + creatureid[128]`, no `sessionid` field;
+`creatureid` = user token within the Api-Token holder's app, §5.1,
+§10); bye (type 6, empty payload); TTS/sample rate (**PCM 16000
+everywhere**, API implements support, §5.3, §9); protocol type
+numbers 0–6 (Aura enum + bye, §10); coding style rules (§14);
+movement authority (Axon integrates intent, nearby-only replies,
+§7.2); room audio isolation (hard boundary, §7.3).
 
 Still open, Axon-specific:
 
-1. Session scoping: which JSON-RPC calls need the `sessionid` cookie
-   for the server to know the user? (API question,
-   `yvonta-api-design.md` §2.2 — Axon forwards both until answered.)
-2. TTS audio format from gateway: PCM stream (preferred) or MP3
-   decode in Axon? Sample rate inside Axon: 16 kHz everywhere
-   (recommended, §9)?
+1. Creature resolve: what API method takes `apikey + creatureid`
+   and returns user/clone/world context? (API finishing work,
+   §5.1; mock implements the shape meanwhile.) Related: must
+   `creatureid` be unguessable per user (§11)?
+2. Movement numbers: tick rate (proposal 10 Hz), nearby radius
+   (proposal 30 m), hearing radius (proposal 20 m), speed caps per
+   state, attenuation curve (§7.2, §7.3) — tune with Aura/EgoLink.
+   Presence visibility across rooms: see-but-not-hear (proposal)
+   or rooms hide presence too (§7.3)? Map/room geometry format
+   when Dirk adds the map API.
 3. STT partials: finalize-per-turn in v1, streaming partials when
    gateway/Cortex supports them?
 4. Insufficient-credits UX: clone speaks a line, client shows error,
@@ -1204,8 +1500,8 @@ Still open, Axon-specific:
     (decided in API, delivered as rules)?
 12. Env prefix: keep `PERSONASERVER_*` or migrate to `AXON_*`? Brace
     style for new files (recommendation in §14)?
-13. Protocol type numbers and JSON control payloads — agree together
-    with Aura and EgoLink (§10).
+13. JSON control payloads for types 7+ (welcome, subtitle, error,
+    …) — agree together with Aura and EgoLink (§10).
 14. First world to build after Santa: family home, village, memorial
     garden?
 
@@ -1220,16 +1516,29 @@ canonical API host and other API-side decisions live in
 Axon today proves the hardest-feeling part: a real-time voice
 conversation with a persona, streaming STT→LLM→TTS over buspackage.
 This revision keeps Axon to that essence and nothing more, now
-against the real Yvonta API instead of a guessed one. The client
-presents `Api-Token` + `sessionid` + persona name in a new hello;
-Axon forwards the credentials and assembles the session from
-`presona`, `balance` and remote storage — there is no session-start
-endpoint. Every AI turn goes through the PHP gateway, which adds
-clone data to the request server-side, routes Cortex-primary with
+against the real Yvonta API instead of a guessed one, with Dirk's
+2026-12-12 evening decisions in. The client opens with hello
+(type 5): `apikey + creatureid` — creatureid a user token within
+the Api-Token holder's app, not a session id, no sessionid field
+added — and closes with bye (type 6, empty). Axon forwards the
+pair to the Yvonta API, resolves user/clone/session context, and
+assembles from `presona` and `balance`; there is no session-start
+endpoint. Every AI turn goes through the PHP gateway at **PCM
+16000** (API support to be implemented; mock gateway + `E(...)`
+debug logging while Cortex is offline), which adds clone data to
+the request server-side, routes Cortex-primary with
 Grok/ElevenLabs load-based backup invisibly, and debits the
 developer's credits; Axon holds no provider keys, assembles no
-prompts, stores nothing. Transcripts are written back via `putdata`;
+prompts, stores nothing. Inside a reality Axon is authoritative
+for movement: clients send intent ("go left 1, top 1"), Axon
+integrates position, direction, speed, acceleration and
+animation/state, and replies with nearby participants only. Rooms
+are hard audio-isolation boundaries (map API later, abstract room
+model now), and TTS volume adapts to distance, gain applied per
+recipient in Axon. Transcripts are written back via `putdata`;
 worlds and realities, presence and conversation scheduling are
 Axon's live work, with definitions and data owned by the API.
-Build order: Yvonta API first, then Axon, then Womb, then Aura.
-Pure C, small modules, Dirk's style, approved steps.
+Build order: Yvonta API first, then Axon — proposed first Axon
+step: buspackage definitions + hello/bye + movement state — then
+Womb, then Aura. Pure C, small modules, Dirk's style (§14),
+approved steps.
