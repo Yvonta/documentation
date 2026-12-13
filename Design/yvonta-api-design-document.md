@@ -1,0 +1,1556 @@
+# Yvonta API — Design Document (reverse-engineered from EgoLink)
+
+> **Revision 2026-12-13 (userid terminology — Dirk).** The
+> login token was renamed to **`userid`**: it is actually the
+> end user / user that uses the app, identified within the
+> maintainer's api key. The hello packet is now
+> `apikey + userid`; the database fields are `userhash`,
+> `userexpiresat` and `userrevokedat`; resolve is **user
+> resolve**; the identity on the `users` row is the **login
+> identity**; and a participant (user or clone) is just a
+> **participant**. The `userid` here is the login token
+> (`char[128]`) — **not** the numeric `users.id` and not the
+> numeric `userid` foreign-key columns elsewhere (§2.3). A
+> clone row also has a `userid` token to log in to Axon as a
+> participant; a maintainer row has none. Renaming Aura's
+> hello field to `userid` is a client change still to make.
+> Terminology below is updated throughout.
+
+> **Revision 2026-12-13 (one `users` table, three types — Dirk).**
+> Maintainers, clones and users are combined into **one MariaDB
+> table `users`** with `type` enum `maintainer` / `clone` /
+> `user` — there are no separate clone or participant tables,
+> and the model is now **12 tables** (was 14). A **maintainer**
+> row is the developer/app: it holds the api key (`apitokens`
+> stays its own table, `apitokens.userid` → the maintainer row)
+> and is the paying customer — `balancecredits` lives on the
+> maintainer row and usage debits the maintainer. A **clone**
+> row carries `ownerid` plus its persona/voice/avatar/consent
+> fields on the same row, `passwordhash` null, and authenticates
+> via `userid`. A **user** row is an app user logging in
+> with email/password. Login identity lives on the `users`
+> row itself: `userhash`, `apitokenid` (the issuing token
+> scope), `userexpiresat`, `lastseenat`, unique
+> (`apitokenid`, `userhash`); **one login identity per
+> row in v1** — multiple app identities per row later is an
+> open decision (§12). Consequences threaded through below:
+> `sessions` reference `users.id` (maintainer/user);
+> `memories`/`transcripts` `cloneid` = `users.id` where
+> `type=clone`; `worlds.ownerid`, and `worldmembers.userid`
+> may be any type (no separate `cloneid` there);
+> `creditledger.userid` and `purchases.userid` are the
+> maintainer; `usagereports` carries `maintainerid` (payer)
+> plus `cloneid`. User resolve returns the row's
+> `id`/`type`/`name` and its world. Datamodel sections
+> renumbered accordingly (memories §3.4, worlds §3.5,
+> mapversions §3.6, credits §3.7, log §3.8 in
+> `yvonta-api-datamodel.md`). Where an older note or section
+> below implies separate users/clones/participant tables or a
+> developer flag/role, this note wins.
+
+> **Revision 2026-12-13 (data model simplified — Dirk).** The
+> MariaDB data model was too complicated; it is now simple:
+> **14 tables then, 12 after the merge above, all names
+> lowercase, no underscores, no
+> camelCase** (`apitokens`, `userid`, `balancecredits`). Map
+> geometry is one JSON document per version in `mapversions` —
+> no extracted map
+> rows. Full design in `yvonta-api-datamodel.md`.
+>
+> **Revision 2026-12-13 (maps — Dirk).** Map storage and
+> read/write are designed: a map is a world's presence/audio
+> geometry (bounds, floors, rooms, walls/obstacles, doors,
+> zones, spawns), stored as versioned canonical JSON geometry
+> in MariaDB, with draft → publish editing, optimistic locking,
+> server-side validation, and ETag geometry fetch for
+> Axon/Brains/clients. Full design in
+> `yvonta-api-datamodel.md` §3.6; endpoints and flow in §3.2
+> below; Axon loading/compiling in `axon-design.md` §7.6.
+> "No map API yet" statements below are superseded as design
+> (still true as code).
+>
+> **Revision 2026-12-13 (MariaDB data model + C rebuild — Dirk).**
+> Dirk wants the Yvonta API rebuilt as a **standalone app in C**
+> (replacing PHP), on a **MariaDB data model** designed in the
+> companion document **`yvonta-api-datamodel.md`** (simplified
+> same day, see above): one `users` table (`type`
+> maintainer/clone/user; login identity fields and clone
+> consent/avatar/voice fields on the row), sessions,
+> apitokens, worlds, worldmembers,
+> mapversions, memories, transcripts, credits (purchases,
+> append-only creditledger, idempotent usagereports from
+> Brains) and one log table — with full CREATE TABLE SQL,
+> hot-path queries (hello user resolve, balance, usage
+> report, memory recall), migration mapping from the
+> PHP/EgoLink shapes, and C module notes in Dirk's style.
+> Scope unchanged: user stuff and sessions only, no AI, no
+> remote storage.
+
+**Status:** Design for review — read, fine-tune, approve before building
+**Source of truth for this document:** the EgoLink Unity client
+(https://github.com/Yvonta/egolink, `Runtime/Scripts/*.cs`, read 2026-12-12),
+plus a brief look at Cortex (https://github.com/Yvonta/cortex) and the
+documentation vault (https://github.com/Yvonta/documentation).
+**Server code:** not read — it is online, not on GitHub, and contains
+passwords. Everything below is what the *client* proves, infers, or cannot
+see. That separation is marked throughout:
+
+- **EXISTS (client-proven)** — the client sends/expects exactly this.
+- **INFERRED** — strongly implied by client code, not directly visible.
+- **MISSING / UNKNOWN** — not in the client; Dirk to confirm or decide.
+
+> **Revision 2026-12-13 (remote storage removed — Dirk).** The
+> generic remote-storage system (`getcats` / `putcat` /
+> `putdata` / `getdata`, categories + `DataItem`, GLBs as Base64
+> blobs) is **removed from this design**. The Yvonta API is user
+> stuff and sessions only, with proper records instead of a
+> generic key/value store: clone records, avatar references
+> (the GLB itself is served by Womb or a separate file-storage
+> service; this API stores the reference, ownership and
+> metadata), world/rules records, and dedicated memory and
+> transcript endpoints for Brains (§3.2, §5, §7). The current
+> EgoLink client still calls the storage methods — that is
+> factual about today's code and is kept only as a legacy note
+> (§3.1, §3.3); nothing new is designed on it, and migrating
+> EgoLink off it is finishing work (§9). Where an older note or
+> section below conflicts with this one, this note wins.
+>
+> **Revision 2026-12-13 (later) — the Yvonta API also has NO AI;
+> all AI is in Brains (Dirk).** This supersedes every earlier
+> statement below that made this API an AI gateway/proxy. **The
+> Yvonta API is user stuff and sessions only:** accounts/users,
+> Api-Tokens, `userid` issuance/resolve, sessions, clone
+> records, worlds/rules definitions, credits
+> buying/balance/billing, and permissions/consent. It is **not an
+> AI proxy**: no Cortex/Grok/ElevenLabs proxying, no clone-data
+> injection into AI requests, and no STT/LLM/TTS endpoints in the
+> API design going forward. The existing PHP `llm.php` / `tts.php`
+> / STT / voice-cloning endpoints **EXIST today but are legacy**
+> (§4) and are moving to **Brains**, where all AI lives:
+> provider routing (Cortex primary, Grok/ElevenLabs backup),
+> clone-data/prompt assembly (Brains fetches clone
+> records/memory from this API via the clone-record and
+> memory endpoints, §3.2), and
+> provider keys held by Brains directly — not by Axon, not by
+> this API. Brains reports AI usage to this API, which debits
+> the credits balance; Brains checks the balance (via this API)
+> before it spends. Clone data leaves to cloud providers **from
+> Brains**; the consent flag is stored in this API and enforced
+> in Brains' routing. The latency gateway design (§5) moves to
+> Brains; only a short pointer remains here. **Deployment
+> (Dirk): Brains runs on top of Cortex on a local machine
+> co-located with Cortex**, logs in to Axon outbound as clone
+> participant(s), and calls this API outbound over HTTPS for
+> clone data and credits metering — **no inbound ports for
+> Brains**; Grok/ElevenLabs backup is decided in Brains by
+> local load; multiple Brains machines can host clones into the
+> same Axon reality (clone placement is a **[DECISION]**, §5).
+> This API must therefore accept Brains connections originating
+> from local machines, outbound-only, authenticated by
+> Api-Token + `userid`, including usage reporting. Axon
+> remains voice-communication only (previous revision). Where an older
+> revision note or section conflicts with this one, this note
+> wins; older notes are kept as history.
+>
+> **Revision 2026-12-13 — Axon is voice communication only; all AI
+> moves to Brains (Dirk).** **Axon becomes a voice-communication
+> server only, with no AI in Axon.** Users and clones log in to
+> Axon to communicate with each other; Axon relays voice (and
+> presence / movement / hearing rules) between participants and
+> does nothing else. **All AI moves to a separate project,
+> Brains**: a clone's brain is a participant in Axon like a
+> user, hears what Axon relays to it, and does the
+> thinking/speaking itself in Brains. (As then written this API
+> stayed the AI gateway Brains called; **superseded later the
+> same day** by the revision above — this API has no AI either,
+> Brains calls providers directly and uses this API only for
+> clone data, balance check and usage reporting, §5.)
+> Insufficient-credits handling lives in Brains; transcripts
+> and memory write-back are done by Brains via the dedicated
+> memory/transcript endpoints (§3.2).
+> Axon's only contact with this API is **auth-forwarding**: the
+> hello `apikey + userid` is forwarded for user
+> resolve / context (user or clone, world, rules) — **no AI
+> calls, no credits and no transcripts come from Axon** (§7). A
+> `userid` token is issued **per user and per clone brain**,
+> so a
+> brain logs in to Axon as its clone. Human voice in Axon
+> reaches AI only through a clone brain in the hearing set
+> (§7.2); the consent/recording policy for that is an API-side
+> policy item. Brains is a new separate project (Dirk,
+> 2026-12-13): nothing about it is client-proven in EgoLink, so
+> Brains-facing items below are design / MISSING, not EXISTS.
+>
+> **Revision 2026-12-12 (later) — Dirk's corrections (partly
+> superseded 2026-12-13 later).** As then designed: (1) the
+> Yvonta API proxied to Cortex with Grok/ElevenLabs backup and
+> (2) clone data was added to the API request server-side —
+> **both now move to Brains** (routing and clone-data/prompt
+> assembly are Brains work, §5); the facts about Cortex primary
+> / cloud backup and clone-data enrichment still hold, only
+> their home changed. (3) The missing piece is **buying
+> credits** for developers building on the Unity/Yvonta API
+> (§8) — still current. Credit pricing and payment provider
+> are **[DECISION]** items for Dirk.
+>
+> **Revision 2026-12-12 (evening) — `userid` semantics (Dirk).**
+> The Axon socket hello (Aura `BUSPACKAGEHELLO`, type 5) carries
+> `apikey[128] + userid[128]` and nothing else — no
+> `sessionid` field is added. **`userid` is not a session id**:
+> it is a token identifying the user *within the Api-Token
+> holder's app*. Axon forwards `apikey + userid` to this API
+> to resolve user/clone/session context (§2.3, §4.6, §7). Bye is
+> buspackage type 6, empty payload. Audio is PCM 16000 everywhere on the Axon socket and in
+> Brains; this API carries no audio and implements no PCM
+> support (superseded 2026-12-13 later, §4.6). Cortex is
+> currently offline (Dirk is setting it up in the cloud); Axon
+> builds against a mock meanwhile — the mock Axon needs is
+> user resolve only.
+>
+> **Revision 2026-12-12 (night) — userid security + latency
+> (Dirk).** **`userid` security** (§2.4) — unguessable,
+> hashed at rest, scoped to its Api-Token, revocable, never
+> logged, rate-limited, optional short-lived session-token
+> exchange; must be in **before outside developers**, because
+> issued userids cannot be taken back afterwards — still
+> current. **Latency** design (under ~1 s end to end,
+> instrument first, stream everything, warm connections,
+> co-location) now lives in **Brains** with the rest of the AI
+> (§5 pointer); only the Axon relay hops remain outside it.
+
+---
+
+## 1. What the Yvonta API is — user stuff and sessions, no AI
+
+**Design (Dirk, 2026-12-13 later): the Yvonta API has NO AI.**
+It owns user stuff and sessions only:
+
+- one `users` table, three types — `maintainer`
+  (developer/app, holds the api key, pays), `clone` and
+  `user` (app user, email/password login) — and login
+  sessions (`sessionid`, §2.2; sessions reference `users.id`
+  for maintainer/user rows);
+- Api-Tokens (§2.1; `apitokens.userid` → maintainer row) and
+  `userid` issuance/resolve (§2.3, §2.4; login identity
+  fields on the `users` row);
+- clone rows — a clone is a `users` row with `type=clone`:
+  persona lookup (`presona`) and the clone row proper
+  (§3.2): `ownerid`, name, role/persona, voice, avatar
+  reference, consent flags, all on that row; memory and
+  transcript records (`cloneid` = that row's `users.id`)
+  Brains reads and writes through dedicated endpoints
+  (§3.2, §5);
+- avatar references — which body/wearables belong to which
+  `users` row (user or clone). The GLB files themselves are served by Womb or a
+  separate file-storage service; this API stores the reference
+  (avatar id / URL), ownership and metadata, never the blob;
+- worlds/rules definitions (MISSING today, §7) that Axon enforces;
+- credits: buying, balance, billing/ledger (§8) — the
+  maintainer is the paying customer (`balancecredits` on the
+  maintainer row), including debiting AI usage that **Brains
+  reports** to it;
+- permissions/consent, including the cloud-routing consent flag
+  that Brains enforces (§7.2).
+
+It is **not an AI proxy**: no Cortex/Grok/ElevenLabs proxying, no
+clone-data injection into AI requests, no STT/LLM/TTS endpoints
+going forward. All AI is in the separate **Brains** project
+(provider routing, prompt assembly, provider keys, §5), and Axon
+is voice-communication only. The three projects meet this API
+only as follows: Axon forwards hello credentials for user
+resolve; Brains fetches the clone row/memory, checks the
+maintainer balance and
+reports usage; apps/EgoLink manage users, clones and credits.
+
+The API as it exists today is a **PHP backend** ("Calls the PHP
+backend 'presona' JSON-RPC method", `EgoLinkPresona.cs`; "PHP
+expects $_FILES['sample']", `EgoLinkVoiceCloning.cs`) served
+under an `appapi/v2/` path, with interface styles side by side:
+
+1. **JSON-RPC 2.0 over HTTP POST** — accounts, sessions, persona
+   and clone records, worlds, credits. One endpoint URL (injected into
+   `EgoLinkJsonRpcClient`, not hardcoded in the repo), method
+   name in the body. This is the API going forward (§3).
+2. **Plain PHP form endpoints** — `llm.php`, `tts.php`, and by
+   injection STT and voice cloning: **EXISTS today, legacy,
+   moving to Brains** (§4). Avatar generation/clothing/hair form
+   endpoints also exist; Womb is its own project and serves the
+   body files — the API keeps only the avatar reference (§4.5).
+3. **Axon WebSocket** — `wss://yvonta.net:8079/`, subprotocol
+   `persona-protocol`, binary buspackage frames. This is Axon,
+   not the PHP API, but EgoLink already speaks to it. Axon is
+   **voice communication only — no AI in Axon**: users and
+   clones log in to communicate, Axon relays voice/presence
+   between participants, and a clone's brain (Brains) joins as a
+   participant and does its AI work in Brains, never via this
+   API's endpoints (§7).
+
+**EXISTS — base URLs found hardcoded in the client:**
+
+| Purpose | URL | File |
+|---|---|---|
+| LLM streaming (legacy, §4) | `https://yvonta.net/appapi/v2/llm.php` | `EgoLinkLLMStreaming.cs` |
+| TTS (legacy, §4) | `https://yvonta.com/appapi/v2/tts.php` | `EgoLinkTTS.cs` |
+| Axon socket | `wss://yvonta.net:8079/` | `EgoLinkSocketSteam.cs` |
+
+Note the inconsistency: `yvonta.net` vs `yvonta.com`. **INFERRED:** both
+resolve to the same backend; one of them is legacy. **MISSING:** the
+JSON-RPC endpoint URL, STT URL, voice-clone URL and the three avatar
+URLs are constructor/Initialize parameters — the Unity app supplies them,
+so the repo does not reveal them. Likely shape by analogy:
+`https://yvonta.net/appapi/v2/<something>.php`. **[DECISION]** Dirk:
+confirm the canonical host and the injected URLs — and, for the
+legacy AI URLs, the migration/deprecation path to Brains (§9, §12).
+
+## 2. Auth: Api-Token, sessionid, userid
+
+There are **three different credentials**, used on different
+surfaces — do not conflate them:
+
+### 2.1 `Api-Token` header — the API key
+
+**EXISTS:** every JSON-RPC call and (legacy) LLM, TTS, STT and
+voice-clone request carries header `Api-Token: <token>`. The
+token is handed to each client class via
+constructor/`Initialize(apiToken)`; where the app gets it is not
+in this repo. **INFERRED:** this is the application/developer
+key — it identifies the app or developer account, not the end
+user. It is the "api key" in Dirk's description. **Design
+(2026-12-13):** that developer/app is a `users` row with
+`type=maintainer`; `apitokens` stays its own table and
+`apitokens.userid` points at the maintainer row, which also
+holds `balancecredits`. Brains also holds an Api-Token
+(server-side, per maintainer/app) and presents it on its
+**Brains-facing API calls** — clone-row/memory fetch, balance
+check, usage report (§5, §7) — never on AI calls, because AI
+calls do not go through this API; the maintainer behind that
+token is whose credits Brains' reported usage debits (§8). Axon never uses an
+Api-Token for AI — it only forwards the `apikey` from a
+participant's hello for user resolve (§2.3, §7) and must not
+retain or log it.
+
+### 2.2 `sessionid` — the user key
+
+**EXISTS:** `login` and `register` return `data.sessionid`. The client
+stores it (`EgoLinkSession.StoredCookie`) and sends it as a **`Cookie`
+header** (raw session id value, no `name=value` pair visible in client
+code) on avatar generation, clothing fit, hair fit, and in a commented-
+out older STT variant. **INFERRED:** server-side PHP session; the
+sessionid is the per-user credential — Dirk's "user key".
+**Design (2026-12-13):** `sessions` reference `users.id`, and
+only `maintainer` and `user` rows log in (email/password);
+a `clone` row has `passwordhash` null, gets no session, and
+authenticates via `userid` (§2.3) instead.
+
+**MISSING / UNKNOWN:**
+- Does the JSON-RPC endpoint also need the session cookie after login?
+  The client does **not** send it there — `balance`, `logout`,
+  `isloggedin`, `presona` send only `Api-Token`. Either
+  the server ties the session to the Api-Token, or those methods are
+  not actually user-scoped yet, or the cookie is set by UnityWebRequest
+  automatically from a `Set-Cookie` response. **[DECISION]** Dirk:
+  how does the server know *which user* calls `balance`/`presona`?
+- Token issuance/rotation, expiry of sessionid, password hashing —
+  server-side, invisible.
+- No `Authorization: Bearer` anywhere; do not design for it.
+
+### 2.3 `userid` — login token within the Api-Token holder's app
+
+**CONFIRMED by Dirk (2026-12-12; renamed 2026-12-13):**
+`userid` is **not** the session id. It is the login token
+(`char[128]`) identifying the end user — the user that uses
+the app — *within the maintainer's api key*, scoped by the
+`apikey` it arrives with. **This `userid` token is not the
+numeric `users.id`, and not the numeric `userid` foreign-key
+columns elsewhere** (e.g. `apitokens.userid`,
+`worldmembers.userid`, `creditledger.userid`, which hold a
+`users.id`); where the token is meant, this document says so
+or the hello/auth context makes it plain. It travels in the
+Axon socket hello (`BUSPACKAGEHELLO`:
+`apikey[128] + userid[128]`, buspackage type 5, as prepared
+in Aura; `axon-design.md` §5.1, §10) — renaming Aura's hello
+field to `userid` is a client change still to make. The hello
+struct does not grow a `sessionid` field.
+
+**Design (2026-12-13): a `userid` token is issued per
+`user` row *and* per `clone` row** — a clone row also has a
+`userid` token, so it can log in to Axon as a participant;
+a maintainer row has none. Both kinds of participant log in to
+Axon the same way: a human user with their userid, and a
+clone brain (Brains) with the clone's own userid, so the
+clone is present in Axon as itself. There is no separate
+participant table: login identity is fields on the `users`
+row — `userhash` (SHA-256 of the userid, §2.4),
+`apitokenid` (the issuing token scope), `userexpiresat`,
+`userrevokedat` and `lastseenat` — with unique (`apitokenid`,
+`userhash`). **One login identity per row in v1**;
+whether a row later carries multiple app identities is an
+open decision (§12). The two types differ in what resolve
+returns and in what happens after login — a user just talks;
+a brain additionally fetches its clone row/memory from this
+API and does its AI work in Brains (§7) — not in how Axon
+authenticates them.
+
+Consequences for this API:
+
+- Axon forwards `apikey + userid` here to **resolve user
+  context**: the matching `users` row's `id`, `type`
+  (`user` or `clone`) and `name`, which world it belongs in,
+  and the rules that apply to it there (hearing/room rules,
+  §7). Lookup is by (`apitokenid`, `userhash`) — the
+  token the presented `apikey` resolves to, plus the hash of
+  the presented userid.
+  That forwarding is Axon's *only* API contact — no AI calls, no
+  credits, no transcripts come from Axon. **MISSING:** no proven
+  method takes `userid` today — `presona` takes a persona
+  name. A user-resolve method (or `presona` extended) is API
+  finishing work, needed for human users and clone brains alike;
+  Axon's mock implements the shape meanwhile.
+- `userid` only has meaning together with its `apikey`: the
+  same userid under two Api-Tokens is two different rows
+  (the unique key is (`apitokenid`, `userhash`), not the
+  hash alone). Resolution must always scope by token first.
+- `userid` authorizes presence in Axon as that user or that
+  clone, so it is a credential, not just an identifier. (Spending
+  credits is a separate act: only AI usage **reported by
+  Brains** debits, under the Api-Token Brains presents, §8 —
+  Axon presence itself triggers no debit.) Its security design is §2.4 — unguessable,
+  hashed, scoped, revocable, never logged. That design must be in
+  **before outside developers** build on the API: once
+  userids are issued to real apps and resident clones, they
+  cannot be taken back.
+- `sessionid` (§2.2) remains the app/API login credential. The
+  two never substitute for each other: Axon never sees
+  `sessionid`, app calls never need `userid`.
+
+### 2.4 `userid` security (designed 2026-12-12)
+
+`userid` is a bearer token: whoever presents
+`apikey + userid` in the Axon hello *is* that participant inside
+that app — that user, or that clone (a stolen clone-brain
+userid lets someone log in to Axon *as the clone* and speak
+with its identity; it does not by itself spend credits — usage
+debits only via Brains' authenticated usage reports, §8). Treat
+it with the same care as a password. The recipe — random, hashed, scoped,
+revocable, unlogged, rate-limited:
+
+- **Unguessable, API-generated.** At least **128 bits of
+  randomness**, generated by the Yvonta API when the login
+  identity is issued — for a `user` row and for a `clone`
+  row alike. Never chosen by the maintainer, never derived
+  from a user id, email address or counter. Sequential or
+  predictable userids let anyone holding an Api-Token walk
+  through another app's users.
+- **Hashed at rest, shown once.** The API stores only a
+  **SHA-256 hash** of the userid, like a password, in
+  `userhash` on the `users` row, next to `apitokenid`
+  (issuing scope), `userexpiresat` and `lastseenat`. The
+  real value is shown once at creation; the maintainer's app
+  stores it on the user's device, and Brains stores a clone's
+  userid on the local Brains machine with the clone's brain configuration.
+  A leaked database then contains hashes that cannot be used
+  to connect as those users or clones.
+- **Scoped strictly to the issuing Api-Token.** A userid
+  is valid only together with the Api-Token it was issued
+  under. Axon forwards the pair; the API checks the pair; a
+  userid from app A means nothing in app B (§2.3).
+- **Revocable and rotatable.** Lost device, leaked token or a
+  compromised brain: maintainer or user revokes that
+  userid and receives a new one **without losing the user
+  or the clone** — revoking clears/rotates the login
+  fields (`userhash`, `apitokenid`, `userexpiresat`)
+  on the same `users` row; the row itself stays. Revoking a
+  clone brain's userid disconnects that brain from Axon;
+  it does not delete the clone row, its persona or its
+  memory. `userexpiresat` / `lastseenat` keep forgotten
+  login identities from staying valid forever.
+  **[DECISION]** expiry length and who may revoke
+  (maintainer, user, both).
+- **Never logged, anywhere.** Not in Axon, EgoLink, Aura or
+  PHP logs — log the `users.id` instead. Same for the
+  Api-Token. EgoLink currently logs session data client-side
+  (§2.5); that must be off in release builds. Finishing step:
+  **grep the whole codebase for credential logging** (Axon,
+  EgoLink, Aura, PHP API, Brains) and remove every hit.
+- **Transit and guessing protection.** TLS everywhere — the
+  socket is already `wss://`, API calls https. **Rate
+  limiting and lockout on failed hello attempts**, per
+  connection and per Api-Token, so brute force is slow and
+  visible. Compare hashes **in constant time** server-side.
+- **Optional exchange (recommended).** The participant (user
+  client or clone brain) sends `apikey + userid` once, in
+  the hello; Axon forwards
+  them; the API returns a **short-lived session token for
+  that connection only**. After that the long-lived userid
+  never travels again during the session, and a stolen session
+  token dies with the connection. **[DECISION]** adopt the
+  exchange in v1 or add it when the user-resolve method
+  (§2.3) is built — building resolve *as* the exchange is the
+  cleanest moment.
+
+**Gate:** this section is a precondition for opening the API
+to outside developers (§8 credits, §9 step 5). Retrofitting
+userid security after apps ship means invalidating every
+issued userid.
+
+### 2.5 Security notes (see also §10)
+
+- The client logs the session cookie and raw responses with
+  `Debug.Log` (`[Avatar] Sending Cookie: ...`, `Raw Response: ...`).
+  Fine for development, must be off in release builds.
+- Passwords travel inside JSON-RPC params over HTTPS — acceptable,
+  provided TLS is enforced server-side (client URLs are https/wss).
+- Keys never in GitHub: server stays off GitHub until secrets move to
+  environment variables and the repo can be private (§10).
+
+## 3. JSON-RPC interface (EXISTS)
+
+Envelope (`EgoLinkJsonRpcClient.cs`):
+
+```json
+// request
+{"jsonrpc":"2.0","method":"login","params":{"email":"...","password":"..."},"id":1}
+// response
+{"jsonrpc":"2.0","result":{ ... },"error":null,"id":1}
+```
+
+- POST, `Content-Type: application/json`, `Api-Token` header, 10 s
+  default timeout, incrementing integer id.
+- Two error layers: transport/HTTP error → exception with response
+  body; JSON-RPC `error {code, message, data}` with `code != 0` →
+  `JsonRpcException`. Note `error.data` is typed `string` in the client.
+- **Quirk:** most results *also* carry their own `{code, message, data}`
+  wrapper inside `result` (see below), so success is `code == 0` at two
+  levels. Any new method must follow the same double convention or the
+  client breaks.
+
+### 3.1 Methods proven by the client
+
+| Method | Params | Result (`result` field) | File |
+|---|---|---|---|
+| `register` | `email, password, name, gender, birthdate` | `{code,message,data:{userid,email,sessionid,role,name}}` | Session |
+| `login` | `email, password` | same as register | Session |
+| `logout` | `{}` | `{code,message}` | Session |
+| `isloggedin` | `{}` | `{code,message}` | Session |
+| `balance` | `{}` | `{code,message,data:{balance:long}}` | Session |
+| `userstats` | `{}` | `{code,message,data:{userstotal,usersonline,usersplaying}}` | Session |
+| `presona` | `name, invars{location,clothing,datetime,conversationpartner}` | `{code,message,data:{owner,name,role,voice}}` | Presona |
+| `getcats` / `putcat` / `putdata` / `getdata` | — | — | RemoteStorage — **legacy, removed from the design (§3.3)** |
+
+Observations:
+
+- **`role` in the `register`/`login` result is the row's
+  `type`** (design, 2026-12-13): `maintainer` or `user` — the
+  wire name `role` stays, its value is the `users.type` of
+  the account that logged in. A `clone` row never registers
+  or logs in (`passwordhash` null, userid auth, §2.3), so
+  `clone` does not appear there. (The `userid` in that
+  result is the numeric `users.id`, not the §2.3 login
+  token.) Likewise `presona`'s wire
+  `owner` is the clone row's `ownerid`, and `balance` reads
+  the maintainer row's `balancecredits` (§8).
+
+- **`presona` is misspelled in the protocol itself** (method name, file
+  name `EgoLinkPresona.cs`, class `EgoLinkPersona` spelled right). Like
+  `apperence` in Aura: consistent, therefore load-bearing. Renaming
+  requires a server+client coordinated change; design keeps `presona`
+  until then.
+- `presona(name, invars)` is the clone lookup: given a persona name and
+  context variables (location, clothing, datetime, conversation
+  partner), it returns `owner, name, role, voice`. **INFERRED:** `role`
+  is the system-prompt/persona text (or a role name), `voice` the TTS
+  voice id. The `invars` are prompt-template variables. Note the
+  client computes `datetime` locally and sends it as a long date
+  string. **Design (2026-12-13 later):** `presona` is a
+  **clone-record fetch**, nothing more — this API stores and
+  returns the record; **prompt assembly from `role` + `invars`
+  happens in Brains**, which is the caller that needs it for a
+  talking clone (or via user resolve, §2.3), not Axon —
+  Axon needs only the resolved row's id/type/name, world and
+  rules, never role/voice/prompt. Whether the server renders anything into
+  `role` today is **[DECISION]**/to confirm (§12); going forward
+  it must not — rendering is Brains work.
+- `balance` (long) + `userstats` (`usersplaying`) prove metering and a
+  game/world notion already exist server-side. **INFERRED:** balance is
+  credits. **Design:** it is the maintainer row's
+  `balancecredits`, debited by usage Brains reports (§8),
+  not by AI calls through this API.
+- No clone CRUD, no world methods, no memory methods in the client.
+  **MISSING:** how a persona is created/edited, how memories are
+  stored/recalled, world definitions. Either other clients do that,
+  or it is part of "almost finished".
+
+### 3.2 Clone, avatar, world, memory and transcript records (design)
+
+**Design (Dirk, 2026-12-13): no generic remote storage.**
+What used to be squeezed into categories and data items gets
+proper records and endpoints instead. None of these exist in
+the client yet except `presona` (§3.1); names below are design
+proposals, to be confirmed when built (§9, §12):
+
+- **Clone record** — a clone is not its own table: it is a
+  `users` row with `type=clone`, carrying `ownerid` (the
+  owning maintainer/user row), name, role/persona text,
+  voice id, avatar reference (below), consent flags (cloud
+  routing, recording/memory, §7.2) and the login identity
+  fields for its brain (`userhash`, `apitokenid`,
+  `userexpiresat`, `lastseenat`, §2.3), created/changed —
+  all on that one row, with `passwordhash` null.
+  `presona(name, invars)` is today's partial fetch of this
+  row (`owner` = `ownerid`, `name, role, voice`); finishing
+  work is clone create/edit/list (insert/update/list
+  `users` rows of `type=clone`) plus a fetch Brains can call
+  with Api-Token + `userid` that returns the clone row +
+  consent flags (§5, §9). This API stores and returns the
+  row; prompt assembly from it is Brains work.
+- **Avatar reference** — the `users` row (clone or user)
+  points at its
+  body and wearables by avatar id / URL. The GLB files are
+  served by **Womb or a separate file-storage service**, not
+  by this API and never as Base64 blobs in a record. This API
+  stores only the reference, ownership and metadata (which
+  wearable names are selected, when generated). Clients
+  (Aura/EgoLink) fetch the GLB from Womb/file service —
+  signed/authorized URLs are a **[DECISION]** (§12). Neither
+  Axon nor Brains needs the GLB.
+- **World/rules record** — world definition as an API record:
+  id, `ownerid` (a `users.id`), name, rules (hearing/nearby
+  radii, autonomy/conversation rules,
+  membership/permissions), `renderassetref`. Membership is
+  `worldmembers` with `userid` referencing `users.id` of
+  **any type** — maintainer, clone and user are all members
+  the same way; there is no separate `cloneid` there. Axon
+  fetches the presence/audio subset plus
+  the map (below) when a reality starts (§7); definitions are
+  edited through the API/dashboard, never invented by Axon.
+- **Map record + geometry (designed 2026-12-13)** — a map is
+  the world's presence/audio geometry, not the render asset:
+  bounds, floors, rooms (box/circle/polygon, hard audio
+  isolation by default), walls/obstacles (collision), doors
+  (audio leak, passable, stairs), zones (radius/gain/quiet
+  overrides), spawns; meters, 2.5D, coordinate system shared
+  with Axon movement packets. Storage is simple (datamodel
+  §3.6): one map per world, immutable published versions in
+  `mapversions` holding canonical JSON geometry + SHA-256
+  `geometryhash`; no extracted rows, Axon compiles the JSON.
+  Read: `GET /v1/worlds/{worldid}/map` (metadata: version,
+  hash, renderassetref) and
+  `GET /v1/worlds/{worldid}/map/geometry?version={n}`
+  (canonical JSON, `ETag` = geometry hash, `If-None-Match` →
+  304, `Cache-Control: private`). User resolve returns
+  worldid/version/hash so Axon loads/pins exactly that version
+  per reality and caches by hash; Brains/clients fetch the
+  same geometry under world membership. Axon authenticates map
+  reads with its own service Api-Token **[DECISION]**;
+  private-world geometry is not public.
+  Write: world owner (`worlds.ownerid`) + `editor` members
+  only, user-session auth (maintainer/user session, §2.2).
+  `PUT /v1/worlds/{worldid}/map/draft` with
+  `If-Match: {draftrevision}` (optimistic locking, 409 on
+  conflict), `POST /v1/worlds/{worldid}/map/publish` (full
+  validation: closed polygons, rooms/spawns inside bounds,
+  spawns walkable, door references exist, size/count limits;
+  errors as `{path, code, message}` list),
+  `POST /v1/worlds/{worldid}/map/rollback` (older published
+  version active again). Published versions immutable;
+  publishing never mutates a running reality (Axon pins per
+  reality, forced hot reload is an audited owner action).
+  Every map write goes to `log`. REST vs JSON-RPC for map
+  editing **[DECISION]** (recommendation: REST, geometry
+  documents are resources with ETags).
+- **Memory endpoints (Brains-facing)** — dedicated recall and
+  append: Brains fetches selected memories for a clone and
+  appends new memory entries after conversation, under
+  Api-Token + `userid` auth, with retention/deletion
+  policy enforced server-side (§7.2). Selection/extraction of
+  what is worth remembering is Brains work; this API stores
+  memory records per clone — `memories.cloneid` =
+  `users.id` where `type=clone` — with timestamps and
+  provenance (which conversation/user), and enforces who may
+  read them.
+- **Transcript endpoints (Brains-facing)** — Brains appends
+  transcript batches during a session and at bye, per
+  clone/world/conversation (`transcripts.cloneid` likewise
+  `users.id` where `type=clone`); this API stores them under
+  the same retention/consent policy. Axon writes no
+  transcripts; this API assembles no prompts from them.
+
+**Design consequence:** the Yvonta API is one `users` table
+(maintainer/clone/user), sessions, apitokens/login
+identity fields, world records, memory/transcript records,
+credits and consent — user stuff and sessions only (§1). Brains integration (clone-record fetch, memory
+recall/append, balance check, usage report) and Axon's
+auth-forwarding (§7) build on those records, not on a generic
+store.
+
+### 3.3 Legacy: remote storage in the current EgoLink client
+
+Factual note about today's code, **not design**: the current
+EgoLink client uses a generic remote-storage system —
+JSON-RPC `getcats` / `putcat` / `putdata` / `getdata`,
+categories forming a tree (`CategoryItem`, with the
+load-bearing `parrent_id` spelling) and `DataItem` values,
+with avatar GLBs travelling Base64-encoded and stored under
+category `avatar`, items `body` / `clothing` / `hair`.
+Dirk removed this from the design (2026-12-13): nothing new
+is built on it, and migrating EgoLink to the records of §3.2
+(clone row in `users`, avatar reference served by Womb/file service)
+is finishing work (§9). Until that migration, shipped clients
+may still call the storage methods; the server keeping them
+alive for compatibility is a deprecation-schedule decision
+(§12), not a design surface.
+
+## 4. Legacy AI form endpoints (EXISTS today — moving to Brains)
+
+**Status (Dirk, 2026-12-13 later): legacy.** The PHP AI
+endpoints below exist today and EgoLink calls them directly
+(client-proven), but they are **not part of the API design going
+forward**: STT/LLM/TTS and voice cloning move to **Brains**,
+which talks to Cortex/Grok/ElevenLabs itself (§5). This section
+documents what exists so the migration can retire it without
+breaking shipped clients; nothing new should be built on these
+endpoints, and no new AI capability (e.g. PCM 16000 support)
+should be added to them — that work belongs in Brains.
+**Axon calls none of these endpoints, ever** — no AI in Axon —
+and after migration neither does anyone else via this API.
+
+All POST multipart/form, `Api-Token` header unless noted.
+
+### 4.1 LLM — `POST /appapi/v2/llm.php` (streaming, legacy)
+
+Request JSON body (not form): OpenAI/Ollama-chat-shaped, plus Yvonta
+extensions:
+
+```json
+{"personaName":"...","personaVars":{"k":"v"},"model":"gemma2:2b",
+ "stream":true,"messages":[{"role":"system|user|assistant","content":"..."}]}
+```
+
+- Response: streamed chunks; client regex-extracts `"content":"..."` or
+  `"response":"..."` (Ollama chat and generate shapes both accepted),
+  splits into sentences, keeps history client-side.
+- **INFERRED (today):** server proxies to Ollama (default model
+  `gemma2:2b`), and `personaName`/`personaVars` let the server
+  inject the persona prompt server-side. **Going forward:** that
+  proxying and prompt assembly are Brains work (§5); Brains
+  fetches the clone row (§3.2) and assembles
+  the prompt itself.
+- **MISSING:** whether Grok is behind this endpoint too (model name
+  switch?), error shape mid-stream, token metering against
+  `balance` today. Migration must answer what shipped EgoLink
+  builds do when this endpoint goes away (§12).
+
+### 4.2 TTS — `POST /appapi/v2/tts.php` (legacy)
+
+Form: `text, format=mp3, language_id, voice` (default voice `Kees`).
+Response: MP3 audio bytes. Client strips `.` and `?` from text before
+sending (workaround for synthesis artifacts). **CONFIRMED by Dirk
+(today):** proxies Chatterbox (Cortex) with ElevenLabs as
+load-based backup; `voice` is the same identifier `presona`
+returns. **Going forward:** TTS, voice mapping and PCM 16000
+output for speaking into Axon are Brains work (§5) — do not add
+PCM support here.
+
+### 4.3 STT — injected URL (Whisper-shaped, legacy)
+
+Form: `file` (WAV), `model`, `response_format=json`, optional
+`language`. Response JSON `{text}` or `{transcription}`, or
+`{error:{message}}` — OpenAI Whisper API shape. Timeout 280 s.
+Older commented variant used the session cookie instead of Api-Token,
+suggesting auth migrated cookie → token at some point.
+**Going forward:** STT — including accepting the PCM 16000 a
+brain hears via Axon — is Brains work (§5); do not add PCM
+support here.
+
+### 4.4 Voice cloning — injected URL (legacy)
+
+Form: `sample` (audio file), `name`, `language`. Response: JSON string
+(shape not parsed by client). **INFERRED:** creates a named voice usable
+as `voice` in TTS/`presona`, stored against the account.
+**Going forward:** voice creation is Brains/provider work; this
+API keeps only the clone row's `voice` identifier (and the
+consent/permission around it, §7.2).
+
+### 4.5 Avatar (Womb) — injected URLs, session cookie auth
+
+Not AI and not moving to Brains: Womb is its own project and
+serves the resulting bodies; this API stores only the avatar
+reference per `users` row (§3.2).
+
+- Generate: form `gender, age, weight, file` (face.jpg) → GLB bytes +
+  **`X-Avatar-Id` response header**. This is exactly the Womb API shape
+  built in December (macros + photo → GLB + id header), so EgoLink
+  already targets Womb or a PHP proxy in front of it.
+- Clothing: form `avatar_id, clothes_name` → GLB. Hair: form
+  `avatar_id, hair_name` → GLB. (Womb's own API is GET wearables;
+  EgoLink's POST form shape suggests a PHP proxy translating, or an
+  older Womb interface. **[DECISION]** align on one shape.)
+- Auth here is the **session cookie**, not Api-Token — avatar work is
+  user-scoped. That split is real and the design must respect it.
+- The result is registered in the API as an **avatar
+  reference** on the `users` row (§3.2); the GLB itself
+  stays served by Womb or a separate file-storage service.
+  (Today's EgoLink instead stores it via the legacy remote
+  storage, §3.3 — that path is being removed.)
+  Neither Axon nor Brains needs the GLB: clients (Aura/EgoLink)
+  load and render bodies; Axon relays voice/presence, Brains
+  thinks and speaks (§7).
+
+### 4.6 Axon socket (EXISTS, client side) — voice communication only
+
+`wss://yvonta.net:8079/`, subprotocol `persona-protocol`, buspackage
+frames: 16-byte header (`fixed=0xDEADBEEF, version, type, serial,
+payloadlen`), max payload 4096, padded to fixed 4112 bytes. Types seen:
+text, PCM16, end-of-stream. Client sends mic PCM + chat text, receives
+PCM + chat text, estimates mouth vowel locally from RMS/peak, auto-
+reconnects after 2 s. **No auth in the socket client** — no token, no
+userid, no hello payload. That is the gap Axon integration must
+close (§7): hello type 5 with `apikey + userid` (§2.3), bye
+type 6 empty payload, movement type 4 (`axon-design.md` §7.2,
+§10).
+
+**Design (Dirk, 2026-12-13): Axon is a voice-communication server
+only — no AI in Axon.** Users and clones log in to Axon to
+communicate; the PCM a client receives is other participants'
+voices relayed by Axon — human users, and clone brains speaking as
+their clones. Axon itself never transcribes, thinks or synthesizes,
+debits no credits and writes no transcripts. Its only contact
+with this API is forwarding the hello `apikey + userid` for
+user resolve / context (§7).
+
+**Audio format decided (Dirk): PCM 16000 everywhere** — PCM s16le
+mono 16 kHz on the Axon socket, into Brains' STT and out of
+Brains' TTS. This API carries no audio at all and implements no
+PCM support; PCM handling at the AI edge is Brains work (§5).
+Axon grows no MP3 decoder or resampler — Axon only relays PCM.
+
+## 5. All AI is in Brains — pointer, and the Brains-facing API
+
+**Design (Dirk, 2026-12-13 later): every AI concern lives in
+Brains, none in this API.** That includes what earlier revisions
+of this document designed as an API gateway: provider routing
+(Cortex — Whisper/Chatterbox/Ollama — primary, Grok/ElevenLabs
+backup depending on local load, §5 deployment), clone-data/prompt assembly
+(persona + invars + selected memories), voice mapping, PCM 16000
+STT/TTS edges, sentence-by-sentence TTS pipelining and the whole
+latency design (under ~1 s end to end, instrument first, stream
+everything, warm connections, co-location). Those designs move
+to the Brains project unchanged in substance; this document
+keeps only this pointer so the API design does not grow them
+back. Cortex itself (FastAPI, Docker, GPU; Chatterbox/Whisper/
+Ollama; API-key auth) **EXISTS** as Dirk's self-hosted stack and
+becomes a Brains backend; its keys and endpoints are Brains
+configuration, not API design. **Provider keys (Cortex, Grok,
+ElevenLabs) are held by Brains directly** — not by Axon, not by
+this API.
+
+What this API owes Brains is a small **Brains-facing surface**
+(all MISSING/design unless noted; §7, §9):
+
+1. **Clone-data fetch** — the clone's `users` row
+   (`type=clone`) and its memory (`memories.cloneid` = that
+   row's id) for prompt assembly in Brains:
+   `presona(name, invars)` **EXISTS** (§3.1); the full
+   clone-row fetch and memory recall are the dedicated
+   endpoints of §3.2 (to build). User resolve (§2.3)
+   identifies which clone row a brain is (`id`/`type`/`name`
+   + world). Brains fetches; this API never assembles a
+   prompt or injects clone data into a provider request.
+2. **Balance check before spending** — `balance` **EXISTS**
+   (§3.1); Brains checks the maintainer's `balancecredits`
+   (§8.3) before provider spend, so a brain does not burn
+   cloud cost the maintainer cannot pay for.
+   Insufficient-credits handling (clone goes quiet / says it
+   cannot talk / leaves) is in Brains (§7).
+3. **Usage report** — **MISSING**: Brains reports AI usage
+   (stage, units, route, clone, request id) and this API
+   debits the maintainer behind Brains' Api-Token
+   (`usagereports.maintainerid` = payer, `cloneid` = the
+   clone row) and writes the ledger (§8.3). Authenticated by
+   Brains' Api-Token, idempotent per request id, so retries
+   never double-debit.
+4. **Consent/permissions read** — the cloud-routing consent
+   flag (§7.2) is stored here on the clone row (and/or its
+   maintainer row); Brains reads it and enforces it in
+   routing. This API never
+   routes, so it cannot enforce it itself.
+5. **Memory/transcript write-back** — the dedicated memory
+   append and transcript append endpoints of §3.2 (to build);
+   Brains writes what it heard/said, batched and at bye,
+   within API-side retention policy (§7.2).
+
+Nothing else crosses between Brains and this API: no audio, no
+prompts, no provider traffic, no keys.
+
+### Deployment: Brains is local, co-located with Cortex, outbound-only
+
+**Design (Dirk, 2026-12-13 later):**
+
+- **Brains runs on top of Cortex on a local machine**,
+  co-located with Cortex (Whisper/Chatterbox/Ollama) — the
+  brain and its primary AI stack are on the same local box, so
+  the primary path has no wide-area hop.
+- **Outbound only, no inbound ports for Brains.** Brains logs
+  in to Axon outbound as clone participant(s) (hello
+  `apikey + userid`, §2.3) and makes HTTPS calls out to
+  this API for clone data (§3.2), balance check
+  and usage reporting. Nothing connects *into* a Brains
+  machine: no listening port, no port forwarding, NAT-friendly.
+- **Cloud backup is a local decision.** Grok/ElevenLabs backup
+  is called from Brains, spilled by **local load** on that
+  machine (its Cortex queue/GPU), subject to the consent flag
+  stored in this API (§7.2). This API sees none of that
+  traffic; it learns about it only from the usage report
+  (route included, §8.3).
+- **Multiple Brains machines, one reality.** Several local
+  Brains machines can each host clones into the **same Axon
+  reality**; clones from different machines hear and talk to
+  each other through Axon like any participants. **Clone
+  placement — which machine hosts which clone — is a
+  [DECISION]** (manual assignment, capacity-based, affinity to
+  a machine holding the clone's voice/memory cache, failover
+  when a machine goes offline, and preventing the same clone
+  being hosted twice at once). Whether placement assignment is
+  stored in this API (on the clone row) or kept Brains-side is
+  part of that decision (§12).
+- **Consequences for this API:** it must accept Brains
+  connections **originating from local machines** —
+  outbound-only from Brains' side means this API is always the
+  server, never the caller: no webhooks/callbacks into Brains,
+  no reliance on a fixed Brains IP address (local machines sit
+  behind NAT with dynamic addresses), authentication by
+  **Api-Token + `userid`** on every Brains-facing call
+  (clone-row fetch, balance check, usage report), and
+  tolerance for Brains machines disconnecting/reconnecting
+  (usage reports must be idempotent and safely retryable after
+  an outage, §8.3). Anything Brains must learn from this API
+  (consent flag changes, revocation, balance) is pulled by
+  Brains on its own outbound calls.
+
+## 6. Documentation vault (brief)
+
+`Yvonta/documentation` is an Obsidian vault: a conceptual vision /
+system architecture document (persona cloning, Womb, "Brains" memory
+RAG, streaming audio, metering, a proposed PostgreSQL model with
+`persona_profiles`, 16-week roadmap) and an Axon design document.
+It describes intent, not the live PHP API — no `appapi`, `Api-Token` or
+method names. Treat it as vision input, not API truth. Where it
+conflicts with EgoLink, EgoLink wins. Note: the vault's "Brains"
+memory-RAG concept and Dirk's 2026-12-13 decisions to make
+**Brains** the separate AI project holding *all* AI (§5, §7)
+point the same way, but the vault does not prove any Brains
+interface — Brains-facing API items in this document are
+design/MISSING until built.
+
+## 7. How Axon and Brains integrate with the REAL API
+
+**Design (Dirk, 2026-12-13, completed later that day): Axon is
+voice communication only, Brains holds all AI, and this API is
+user stuff and sessions only.** Users and clones log in to Axon
+to communicate. A clone's brain (Brains, running locally on top
+of Cortex, outbound-only, §5) is a participant in Axon like a
+user: it logs in outbound, hears what Axon relays to it, does
+its STT/LLM/TTS in Brains against its co-located Cortex (or
+Grok/ElevenLabs backup by local load), and speaks back through
+Axon. Multiple Brains machines can host clones into the same
+reality. This API is the system of record
+(one `users` table — maintainer/clone/user rows — sessions,
+apitokens, worlds, credits, consent); it proxies no AI for
+anyone.
+
+Corrections to the guessed contract in `axon-design.md` §5,
+updated for the Axon/Brains/API split:
+
+1. **No `POST /axon/session-start` exists.** Nothing like it is in the
+   client. Context is assembled from what exists: user resolve
+   (MISSING, point 2) for Axon login, `presona` + the
+   clone-row/memory endpoints (§3.2) fetched by Brains,
+   `balance` for the pre-spend check (by Brains, §8).
+2. **Socket credentials are `apikey + userid`** (Dirk,
+   2026-12-12 evening): hello `BUSPACKAGEHELLO` exactly as Aura
+   prepared it, no `sessionid` field added. `userid` is a
+   login token within the Api-Token holder's app, **not** a
+   session id (§2.3), and is **issued per `user` row and per
+   `clone` row** (login identity fields on the row, §2.3)
+   — a brain logs in to Axon as its clone with the clone's
+   own userid. Axon forwards the pair here for **user
+   resolve / context**, which returns the row's `id`, `type`
+   and `name` plus which world and which rules; that
+   forwarding is all Axon ever asks this API.
+   `sessionid` stays on the app/API surface only; Axon never sees
+   it.
+3. **Axon socket currently has no auth at all** in EgoLink, and
+   Aura's prepared hello is never sent (ordering bug, empty
+   credentials). Hello type 5 + bye type 6 (empty payload) +
+   movement type 4 are the protocol work; EgoLink + Aura + Axon
+   (+ Brains as a participant client) move together
+   (`axon-design.md` §10, §15 step 1).
+4. **Brains does AI itself; this API is its record keeper.**
+   A brain fetches its clone row/memory here (`presona`
+   plus the §3.2 endpoints), assembles the prompt in Brains, and calls
+   Cortex/Grok/ElevenLabs from Brains with provider keys Brains
+   holds. Audio is PCM 16000 between Axon and Brains (§4.6);
+   Brains' STT/TTS edges handle it. Sentence pipelining and
+   latency work are Brains design (§5 pointer). The legacy PHP
+   AI endpoints (§4) are not the path for brains.
+5. **Provider keys live in Brains only.** Neither Axon nor this
+   API holds Cortex/Grok/ElevenLabs keys. Brains presents its
+   Api-Token to this API only for clone-row fetch, balance
+   check and usage report (§5); Axon forwards the hello `apikey`
+   transiently for resolve and must not retain, log or reuse
+   it. The earlier per-session key handout guess stays dropped.
+6. **Credits: Brains checks, Brains reports, this API debits.**
+   Before spending, Brains checks the balance here (§8.3);
+   after AI use, Brains reports usage and this API debits the
+   maintainer behind the token (`usagereports.maintainerid`
+   payer, `cloneid` the clone row). Axon presence/relay
+   triggers no debit, and
+   human-only voice conversation in Axon costs no AI credits.
+   On insufficient credits **Brains handles it** — the clone
+   goes quiet, says it cannot talk, or leaves, per
+   maintainer/world policy **[DECISION]** — while Axon and the
+   humans present are unaffected. Resident clones therefore
+   cost credits only when they actually listen/think/speak
+   (§8, §12).
+7. **Transcripts/memory write-back is done by Brains** via
+   the dedicated memory/transcript endpoints (§3.2, to
+   build). The brain writes back what it heard and said,
+   batched and at bye. **Axon writes no transcripts** and this
+   API assembles no prompts from them.
+8. **Avatar bodies** are served by Womb or a separate
+   file-storage service; this API holds only the avatar
+   reference on the `users` row (§3.2). Neither Axon
+   nor Brains needs the GLB; clients (Aura/EgoLink) load it. Axon needs
+   login identity, world assignment and hearing rules only;
+   Brains needs clone identity, persona/voice record and memory.
+9. **Worlds** do not exist in the API yet (`usersplaying` is the only
+   hint), and the map API is **designed** (JSON geometry in
+   `mapversions`,
+   draft/publish, §3.2; datamodel §3.6) but not built.
+   World/rules/map definitions are API-owned records (§3.2).
+   Live movement state, rooms as audio-isolation boundaries and
+   distance-volume spatial audio are Axon's runtime work
+   (`axon-design.md` §7.2, §7.3); this API owns the definitions
+   they enforce. A clone brain is subject to the same hearing
+   rules as a user: it hears exactly what a participant at the
+   clone's position would hear.
+
+Proposed connection flow, on real API pieces — Axon as voice
+relay, Brains as AI participant, this API as record + credits:
+
+```
+human client -> Axon hello type 5 {apikey[128], userid[128]}   [users row, type=user]
+clone brain  -> Axon hello type 5 {apikey[128], userid[128]}   [users row, type=clone, Brains]
+Axon   -> API resolve user (apikey+userid) -> id, type, name, world, rules
+                                                              [MISSING method, §2.3]
+Axon relays PCM 16000 voice between participants in each other's
+hearing set (rooms/distance rules); no AI, no credits, no transcripts
+brain hears human/clone PCM via Axon
+brain  -> API clone row + memory recall (clone row, memory, consent)
+                        [HTTPS out from local Brains machine,
+                         Api-Token + userid, §3, §5]
+brain  -> API balance check                      [Api-Token, §8.3]
+brain  -> co-located Cortex locally, or Grok/ElevenLabs backup
+          from Brains by local load (STT/LLM/TTS, prompt
+          assembled in Brains, provider keys in Brains)  [§5]
+brain  -> Axon PCM 16000 as the clone; Axon relays to hearing set
+brain  -> API usage report -> API debits maintainer [MISSING, §8.3]
+brain  -> API memory/transcript append           [batched + at bye]
+human/brain -> Axon bye type 6 (empty payload)
+```
+
+Open point inside this flow: the user-resolve method does
+not exist yet (§2.3) — API finishing work, needed for human
+users and clone brains alike. No `sessionid`, no audio and no
+provider traffic crosses this API at any point.
+
+### 7.1 What Axon and this API do not do (explicit)
+
+Axon:
+
+- No STT, LLM or TTS calls; no provider keys; no prompt assembly.
+- No credit checks or debits; presence and relay are not metered.
+- No transcripts, no memory write-back, no conversation content
+  stored for AI.
+- No persona/voice/avatar data beyond the resolved row's
+  id/type/name, world and rules from user resolve.
+
+This API:
+
+- No AI proxying to Cortex/Grok/ElevenLabs; no STT/LLM/TTS
+  endpoints going forward (legacy ones retire, §4).
+- No clone-data injection or prompt assembly; clone rows are
+  stored and fetched, Brains assembles.
+- No provider keys; no audio handling (no PCM support).
+- No routing decisions; it stores the consent flag Brains
+  enforces (§7.2).
+
+Everything AI on those lists is Brains' job. If a future
+feature seems to need AI inside Axon or this API, it belongs in
+Brains as a participant instead.
+
+### 7.2 Privacy: when human voice reaches AI, and where clone data goes
+
+Because Axon has no AI, **a human's voice in Axon reaches AI
+only through a clone brain in the hearing set**: if no brain can
+hear you (no clone present, different room, out of range), no
+STT, no transcript and no memory write-back happens — Axon
+merely relayed voice to the humans who could hear it. If a
+clone brain *can* hear you, that brain may transcribe what you
+say, answer, and remember it (§3.2, §7 point 7).
+
+And because this API has no AI, **clone data leaves to cloud
+providers from Brains, not from here**: when Brains routes to
+Grok/ElevenLabs instead of Cortex, the assembled prompt —
+personality, memories, conversation, heard voice — leaves
+Yvonta hardware from Brains. The split of responsibility:
+
+- **Consent flag stored in this API** on the clone row
+  (per-clone/per-maintainer cloud-routing consent, default
+  **[DECISION]**: opt-in or opt-out; "own-hardware only"
+  clones never spill), set via dashboard/app,
+  maintainer-visible.
+- **Enforced in Brains' routing**: Brains reads the flag with
+  the clone row (§5) and must not send a no-cloud clone's
+  data to Grok/ElevenLabs even under load. This API cannot
+  enforce it — it never sees the provider traffic — so the
+  flag read must be part of Brains' clone-data fetch, cached
+  no longer than **[DECISION]**.
+- Worlds/maintainers must disclose that resident clones are AI
+  brains that can hear, transcribe and remember conversation in
+  their hearing set; entering such a world/room is the consent
+  moment **[DECISION: exact consent model — world-level notice,
+  per-user opt-in, opt-out rooms with no brains, …]**. That
+  disclosure/consent state is API-side policy data.
+- Transcript/memory retention, who can read a clone's memories of
+  a user, and deletion rights are API policy + record-permission
+  design (§3.2, §10), enforced server-side on the memory/
+  transcript records; Brains writes only what policy allows,
+  and fetches only what the Api-Token/clone permissions allow.
+- Axon-side: relay only, no recording for AI purposes; any
+  operational logging excludes voice content and credentials
+  (§2.4). Brains-side: no clone data in logs beyond ids/counts.
+
+## 8. Credits: maintainers buying usage (MISSING — the piece to build)
+
+Dirk: "The thing that is missing is buying credits for usage for
+developers that wanting to build an app for Unity/Yvonta API." The
+metering half exists (`balance` returns a `long`, §3.1); the buying
+half does not. Design below; note who pays: the **maintainer**
+(the developer/app, a `users` row with `type=maintainer`) is
+the paying customer, and **AI usage reported by Brains debits
+that maintainer's `balancecredits`** (§5, §7) — this
+API meters nothing itself, it only checks balance beforehand
+and debits on Brains' report — while Axon presence/relay
+debits nothing, there being no AI in Axon to meter.
+
+### 8.1 Accounts and tokens
+
+- **Maintainer account** = a `users` row with
+  `type=maintainer` (§3.1 `register`/`login`, result `role`
+  = `type`); there is no developer flag/role on a user row —
+  being the developer/app *is* the type. A person who also
+  plays does so as a separate `type=user` row.
+- **Api-Token issuance:** dashboard (web page behind login) creates /
+  lists / revokes Api-Tokens per app; token shown once, stored hashed
+  server-side in `apitokens`, with `apitokens.userid` → the
+  maintainer row. Usage reported by Brains under that token
+  debits that maintainer's `balancecredits`.
+  **[DECISION]**
+  token per app vs per maintainer (recommend per app: revoke one app
+  without killing others; usage split per app).
+- End-user `sessionid` stays as is for user-scoped calls (avatar,
+  clone rows); AI usage always debits the maintainer's
+  balance, whoever the end user is. That is the
+  Unity-developer model: maintainer pays, players play.
+- **Where the money rows point:** `purchases.userid` and
+  `creditledger.userid` are the maintainer row;
+  `usagereports` carries `maintainerid` (payer) plus
+  `cloneid` (the clone row that spent it).
+- **Brains holds the Api-Token for resident clones**, on the
+  local Brains machine (§5), and presents it with the clone's
+  `userid` on clone-data fetch, balance check and usage
+  report. A clone brain logged in to Axon around the clock
+  spends credits only when it actually does AI work in Brains
+  (hears, thinks, speaks); idle presence in Axon is free of AI
+  credits. The token Brains presents determines which
+  maintainer's balance a resident clone drains — normally
+  the maintainer/world owner who deployed the clone
+  **[DECISION: can a clone ever spend a
+  visiting user's credits, and if so how is that
+  consented/capped?]** (§12). With multiple Brains machines,
+  the same token may report from several local machines at
+  once; reports must carry clone + request id so spend stays
+  attributable (§8.3).
+
+### 8.2 Buying credits
+
+- **Payment provider [DECISION]:** recommend **Mollie** (Dutch, iDEAL
+  + cards + SEPA, easy PHP integration, EU VAT handling tools) or
+  **Stripe** (best developer tooling, Stripe Tax for EU VAT). Either
+  way: hosted checkout, webhook confirms payment, this API credits the
+  balance only on verified webhook — never on client say-so.
+- **Credit packs:** fixed bundles (e.g. €10 / €25 / €100) plus optional
+  auto-top-up at low balance **[DECISION]**. Credits are prepaid
+  usage, not a subscription; expiry **[DECISION]** (recommend none or
+  ≥12 months, stated upfront).
+- **Invoicing/VAT:** EU B2C/B2B rules — invoice per purchase with VAT
+  number support for maintainers, reverse-charge for EU businesses;
+  let Mollie/Stripe generate invoices, store invoice id with the
+  purchase (`purchases.userid` = maintainer). Bookkeeping
+  export (CSV) for Dirk.
+- **Sandbox:** new maintainer rows get free test credits
+  **[DECISION: amount]**, rate-limited, maybe watermarked/limited
+  voices; test tokens separate from live tokens.
+
+### 8.3 Metering and debiting
+
+Charge per usage type as **reported by Brains**, same price
+regardless of Cortex/cloud route unless Dirk decides otherwise
+(the route is in the usage report, so route-dependent pricing
+stays possible):
+
+| Usage | Unit | Credits (placeholder — Dirk fills) |
+|---|---|---|
+| STT | per audio minute (rounded up to 6 s?) | ___ |
+| LLM | per 1k tokens in+out (model-dependent?) | ___ |
+| TTS | per 1k characters | ___ |
+| Voice cloning | per created voice | ___ |
+| Avatar generate | per generation | ___ |
+| Clothing/hair fit | per fit (or free) | ___ |
+| Avatar/file hosting | per stored avatar-month, Womb/file service (or free under quota) | ___ |
+
+**[DECISION]** credit unit: 1 credit = €0.01 is readable; or abstract
+credits with pack pricing. Pricing must cover cloud-backup cost at
+worst-case routing, not just Cortex cost.
+
+- **Check before spending, report after (Brains-facing, §5):**
+  Brains checks the balance via this API before provider spend
+  — plain `balance` read, no reservations (simplified data
+  model, datamodel §3.7). After the AI
+  work, Brains reports actual usage; this API debits. A failed
+  provider request is simply not reported (or reported as
+  zero) — it never debits.
+- **Usage report (MISSING, to build):** authenticated by
+  Api-Token + `userid`, originating outbound from a local
+  Brains machine (§5); stored in `usagereports` with
+  `maintainerid` (payer, from the token) and `cloneid` (the
+  clone row); carries request id, stage
+  (STT/LLM/TTS/voice-clone), units, route (Cortex/cloud) and
+  timestamp. **Idempotent per request id** — a Brains machine
+  retrying after an outage must never double-debit; late
+  reports (machine was offline) are accepted and debited when
+  they arrive **[DECISION: how late, and what happens if the
+  balance went negative meanwhile]**.
+- **Trust boundary:** this API cannot see provider traffic, so
+  it debits what Brains reports. That is acceptable while
+  Brains machines are Dirk's/developers' own, but the report
+  endpoint is a billing surface: authenticate strictly, sanity-
+  cap units per report, and log anomalies (§10). If outside
+  developers ever run their own Brains machines, under-reporting
+  becomes a **[DECISION]** (signed reports, spot checks, or
+  Brains only on trusted machines).
+- **Ledger:** append-only `creditledger` (purchase, debit,
+  refund, grant) with `userid` = maintainer, request id,
+  token, clone, stage, route (Cortex/cloud), units, credits.
+  `balancecredits` on the maintainer row is its cached sum.
+  This is also the maintainer's usage history and Dirk's
+  cost insight per provider.
+- **Low balance:** warning thresholds (dashboard + optional email /
+  webhook), then hard stop with a clear error code callers can
+  surface ("insufficient credits", distinct from auth errors);
+  in-flight turn finishes, no mid-sentence cutoff. **Handling is in
+  Brains**: when the pre-spend balance check fails, the brain
+  does not start AI work and the clone goes quiet / says it
+  cannot talk / leaves, per maintainer/world policy (§7 point 6)
+  **[DECISION]** — Axon is not involved and human conversation in
+  Axon continues unaffected.
+- **Abuse/rate limits:** per-token caps on Brains-facing calls
+  (clone-data fetch, balance check, usage report) by tier;
+  the balance check is the cost brake. Protecting a local
+  Cortex from overload — and deciding spill to paid cloud by
+  local load — is Brains' own business (§5), not this API's.
+
+### 8.4 Maintainer surface
+
+- Dashboard: balance, buy credits, tokens (create/revoke), usage
+  graphs per app/stage/day, invoices, low-balance alerts.
+- API: `balance` exists; Brains-facing balance check + usage
+  report (§5, §8.3) are required API work, not dashboard
+  extras. Add JSON-RPC or REST for usage history and token
+  management only if dashboard needs it — dashboard-first is
+  enough to launch.
+- **EgoLink (Unity SDK) integration:** surface balance + low-credit
+  state in SDK callbacks; sample scene shows token setup; docs page:
+  get token → buy credits → set token in EgoLink → ship. Never ship
+  Dirk's own token in samples. EgoLink's direct calls to the
+  legacy AI endpoints (§4) retire with the Brains migration;
+  the SDK going forward talks users (all three types)/credits
+  to this API
+  and voice to Axon.
+- **Brains integration:** a brain's realtime voice is metered
+  STT+LLM+TTS via Brains' usage reports (§8.3); no free lane
+  for resident clones, and no debit at all from Axon —
+  human-only voice in Axon, and a clone merely being present,
+  cost no AI credits. Dashboard usage should split out
+  per-clone/per-brain (and per Brains machine) spend so a
+  maintainer can see what each resident clone costs
+  **[DECISION: granularity]**.
+
+---
+
+## 9. What remains to finish the API (proposed order)
+
+API finishing is **user/session/credits/user-resolve/worlds
+work, plus migrating the AI endpoints out** — no AI is built
+here. Brains-facing API work is exactly: clone-data fetch,
+balance check, usage report (§5).
+
+1. **Confirm/document the real surface**: canonical host
+   (`.net` vs `.com`), injected endpoint URLs, session scoping of
+   JSON-RPC methods, and which legacy AI endpoints (§4) shipped
+   clients still depend on. Half a day of Dirk answers removes
+   most UNKNOWNs in this document.
+2. **Secrets out of code**: config via environment variables, then
+   private GitHub repo. Until then server code stays off GitHub.
+   (Provider keys are not API secrets anymore — they live in
+   Brains, §5; what must leave this codebase is DB/payment/
+   session secrets.)
+3. **Users/sessions/tokens**: one `users` table
+   (maintainer/clone/user), account lifecycle for
+   maintainer/user rows, sessionid
+   expiry/rotation/invalidation (`sessions` → `users.id`),
+   Api-Token issuance/revocation in the dashboard (§8.1,
+   `apitokens.userid` → maintainer), one documented auth
+   story (token vs cookie per endpoint family).
+4. **Clone/persona management**: create/edit/list clone rows
+   (`users` where `type=clone`, `ownerid` set; today only
+   `presona` fetch is proven), voice + avatar binding per
+   clone row, consent flag on the clone row (§7.2).
+   Clone-row fetch for Brains (`presona` + §3.2 endpoints, §5) must
+   return the row + memory + consent flag under Api-Token +
+   `userid` auth, from local Brains machines outbound.
+5. **Memory/transcript endpoints + remove remote storage**:
+   dedicated recall/append for **Brains** (§3.2), and migrate
+   EgoLink off the legacy `getcats`/`putdata`/`getdata`
+   storage (§3.3) onto clone rows and avatar references;
+   then retire the storage methods on a deprecation schedule.
+6. **Credits system (§8) + userid security (§2.4)**:
+   maintainer tokens in dashboard, Mollie/Stripe checkout +
+   webhook, ledger, **Brains-facing balance check and
+   idempotent usage-report debiting** (§8.3), low-balance
+   handling in Brains; userid issuance/resolve built to
+   §2.4 (128-bit random, hashed, scoped, revocable, unlogged,
+   rate-limited, optional session-token exchange) **for
+   `user` and `clone` rows alike** (login fields on the
+   row, unique (`apitokenid`, `userhash`)), including
+   the codebase-wide grep
+   for credential logging. Credits are the named missing
+   piece; together with userid security they are the gate
+   to outside developers — neither can be retrofitted after
+   apps ship.
+7. **User resolve + worlds/rules/maps + Axon
+   auth-forwarding** (§7): user-resolve method for human
+   users **and clone brains** (row `id`/`type`/`name`,
+   world, rules, map version/hash — the only things Axon
+   asks this API); world records (`ownerid`,
+   `worldmembers.userid` any type) and map
+   storage/endpoints (§3.2,
+   datamodel §3.6: JSON geometry, draft/publish, validation,
+   ETag fetch) for Axon's presence/hearing enforcement;
+   consent/recording policy data for
+   voice reaching a brain (§7.2). No Axon-AI pieces exist:
+   Axon gets no AI endpoints, no credit path, no transcript
+   path.
+8. **Migrate the AI endpoints out** (§4): `llm.php`, `tts.php`,
+   STT and voice cloning move to Brains (local, on Cortex,
+   §5); deprecate the PHP endpoints on a schedule shipped
+   EgoLink builds can survive, then remove them. Until removal
+   they are legacy: bugfix only, no new capability (no PCM
+   16000, no new providers) — that work goes in Brains.
+   Routing/latency/prompt-assembly design likewise lives in
+   Brains now (§5 pointer); nothing of it is API finishing
+   work except storing the consent flag Brains enforces.
+9. **Consistency pass**: error shapes (`code/message/data`
+   everywhere), `presona` spelling kept or migrated with
+   aliases, legacy remote-storage methods removed (§3.3),
+   remove client-side secret logging in
+   release builds.
+10. **Versioning**: `appapi/v2` exists; decide what v3 changes and keep
+    v2 working for shipped clients — including a stated end
+    date for the legacy AI endpoints under v2.
+
+## 10. Security notes
+
+- Server code contains passwords and stays off GitHub until secrets
+  are environment variables; then a **private** repo. The zip-for-review
+  route must exclude `.env`, dumps, logs, uploads and `.git` history.
+- Api-Token in a shipped Unity client is extractable; treat it as
+  app identification + rate-limit key, not as a user secret. The
+  sessionid is the real user credential — expiry, rotation on login,
+  and invalidation on logout matter.
+- Balance is the abuse brake for AI costs, but this API never
+  sees the AI traffic: Brains must check balance before
+  spending and report usage after (§8.3), or a resident
+  clone's realtime voice is free to abuse. The usage-report
+  endpoint is therefore a billing surface — strict Api-Token +
+  `userid` auth, idempotency, unit sanity caps, anomaly
+  logging; under-reporting by an untrusted Brains machine is
+  the known residual risk (§8.3). Axon has no AI path to abuse
+  for credits — its abuse surface is impersonation (hello auth,
+  §2.4) and voice-relay flooding, handled Axon-side.
+- Brains holds Api-Tokens and provider keys on the local
+  Brains machine (§5); a brain's `userid` (§2.3) is stored
+  with the clone's brain configuration there, never shipped in
+  a client build and never sent to this API except as
+  Brains-facing auth. No inbound ports on Brains machines
+  (§5) keeps that credential store off the open internet;
+  this API must not depend on Brains' source IP (NAT/dynamic
+  addresses) — authenticate the Api-Token + `userid`, not the
+  address. Revoking a brain's userid (clearing/rotating
+  the login fields on its clone row) disconnects it from
+  Axon and cuts its Brains-facing API access without deleting
+  the clone row (§2.4); Brains learns of revocation on its next
+  outbound call, since this API cannot call into Brains.
+- `userid` is a bearer credential (§2.4): 128-bit random,
+  SHA-256 hash at rest in `userhash` on the `users` row,
+  scoped via `apitokenid` to its issuing Api-Token (unique
+  (`apitokenid`, `userhash`)), revocable/rotatable,
+  `userexpiresat`/`lastseenat`, never logged anywhere,
+  rate-limited hello with lockout, constant-time compare,
+  optional short-lived session-token exchange. Must be in
+  before outside developers; grep all codebases for
+  credential logging as a finishing step.
+- Clone data (avatar reference and face GLB at Womb/file
+  service, voice, persona, memory/transcript records) is the
+  most personal data in the system: record permissions default
+  private, and every clone/memory/transcript fetch must
+  enforce ownership (`ownerid`, `cloneid`) server-side
+  regardless of Api-Token;
+  avatar file URLs must not be guessable public links to
+  someone's face (§3.2, §12).
+- Human voice reaches AI only via a clone brain in the hearing
+  set (§7.2); clone data leaves to cloud providers from
+  Brains, under the consent flag stored here and enforced in
+  Brains' routing — this API cannot enforce it, so flag
+  freshness on Brains' clone-data fetch matters. Consent/
+  recording policy, transcript/memory retention and deletion
+  rights are API-side policy, enforced server-side on what
+  Brains writes back and fetches. Axon records no voice for AI
+  and logs no credentials (§2.4).
+
+## 11. Coding style observations (EgoLink C#)
+
+For future C# work in Dirk's projects, match EgoLink:
+
+- Namespace `Yvonta`, one class per file, file named after class
+  (`EgoLinkSession.cs`); DTOs above the service class in the same file,
+  grouped under `// --- ... ---` banner comments.
+- DTOs: `[Serializable]`, public fields, lowercase field names matching
+  JSON exactly (`sessionid`, `userid`), result wrapper
+  `{code, message, data}`.
+- Services take dependencies in constructor (`EgoLinkSession(rpcClient)`),
+  private readonly fields with `_` prefix; MonoBehaviours use
+  `Initialize(...)` + `[SerializeField]` config with defaults in code.
+- Async/await with `Task<T>` for RPC; coroutines for streaming/media;
+  `UnityWebRequest` with `using`, poll `operation.isDone` with
+  `Task.Yield()`.
+- Errors: exceptions with descriptive messages including HTTP code and
+  response body; `Debug.Log/LogError` with `[ClassName]` prefix.
+- XML doc comments on public API methods, plain comments elsewhere;
+  commented-out older implementations are kept in place during
+  transitions (local cache, cookie STT) — do not delete Dirk's
+  commented code without asking.
+- Consistent misspellings are protocol: `presona`,
+  `EgoLinkSocketSteam` (Stream), and `parrent_id` in the legacy
+  remote-storage client (§3.3, being removed). Preserve exactly
+  while they live; rename only with a coordinated migration.
+- Mixed indentation in places (tabs/spaces, one unindented method in
+  STT) — match the file you are in, don't reformat untouched files.
+
+## 12. Open questions for Dirk
+
+1. Canonical host: `yvonta.net` or `yvonta.com`? Injected URLs for
+   JSON-RPC and avatar endpoints (legacy AI URLs: see 13)?
+2. How does the server know the user on JSON-RPC calls after login —
+   cookie set automatically, Api-Token bound to session, or not yet?
+3. `presona` result: is `role` the full system prompt or a role name?
+   Does the server render `invars` into it today? (Going forward
+   prompt assembly is Brains work, §5 — the API should return the
+   raw clone row.)
+4. Where are personas created/edited today — admin page, database by
+   hand, another client?
+5. Credits (§8): payment provider Mollie or Stripe? Credit unit and
+   price table? Free test credits amount? Cloud-routed usage (as
+   reported by Brains) same price or more? Credit expiry?
+6. Brains-facing metering (§5, §8.3): plain balance check +
+   report-after is the design (datamodel §3.7). Usage-report
+   schema and how late
+   a report from an offline Brains machine may arrive; what if
+   the balance went negative meanwhile? Under-reporting trust
+   model if outside developers run Brains machines?
+7. Cloud-routing consent (§7.2): default opt-in or opt-out per
+   clone? How fresh must the consent flag be in Brains (cache
+   TTL on clone-data fetch) before a revoked consent must stop
+   cloud routing?
+8. Avatar endpoints: PHP proxy in front of Womb, or Womb directly?
+   POST form shape vs Womb GET wearables — align which way?
+9. Worlds/maps: world/rules record shape (§3.2) and map
+   decisions (datamodel §8 item 8) — one map per world v1,
+   explicit walkable polygons, editor role vs owner-only,
+   REST vs JSON-RPC map editing, Axon service token,
+   JSON-only geometry v1, publish validation warn-vs-reject?
+10. Memory/transcript endpoints (§3.2): recall shape (how much,
+    selected how), retention defaults, and the deprecation
+    schedule for the legacy remote-storage methods (§3.3) —
+    how long must the server keep `getcats`/`putdata`/`getdata`
+    alive for shipped EgoLink builds? Avatar file URLs:
+    signed/authorized, or public-but-unguessable?
+11. Sessionid lifetime and logout invalidation; Api-Token per app or
+    per maintainer? And the one-`users`-table follow-up: v1
+    has **one login identity per row** (`userhash` +
+    `apitokenid` on the row) — do rows later need **multiple
+    app identities** (same user/clone under several
+    maintainers' tokens), and if so does that bring back a
+    separate identity table or stay fields-plus-rows?
+    **[DECISION]**
+12. User resolve (§2.3, §2.4, §7): new method or `presona`
+    extended? Resolve returns the row's `id`/`type`/`name`
+    plus world/rules — anything else for a human user vs a
+    clone brain? (No invars/prompt — that is Brains-side.)
+    `userid` tokens are issued per `user` row and per `clone`
+    row — who creates/revokes a brain's userid
+    (maintainer, world owner, Brains admin)?
+    `userid` security itself is designed (§2.4: unguessable,
+    hashed, scoped, revocable, unlogged, rate-limited) —
+    remaining choices: expiry length, who may revoke, and adopt
+    the short-lived session-token exchange in v1 or later?
+13. Legacy AI endpoint migration (§4, §9 step 8): deprecation
+    schedule for `llm.php`/`tts.php`/STT/voice-cloning, and what
+    shipped EgoLink builds do when they go away — SDK update
+    pointing at Brains, hard cutoff, or a thin compatibility
+    shim (and if a shim, where does it live — not in this API)?
+14. Credits for resident clones (§7, §8): a brain spends only
+    when it hears/thinks/speaks — is idle presence really free,
+    or is there a separate hosting/presence charge outside AI
+    credits? Which maintainer does a resident clone spend
+    (its `ownerid`/world owner only, or ever a visiting
+    user's maintainer, with what consent/cap)?
+    Insufficient-credits behaviour in Brains:
+    clone goes quiet, says it cannot talk, or leaves — chosen
+    by whom, per clone/world/maintainer? Per-clone/per-machine
+    spend visibility granularity in the dashboard?
+15. Consent/recording policy (§7.2): how is it disclosed that
+    resident clone brains can hear, transcribe and remember —
+    world-level notice, per-user opt-in, brain-free rooms?
+    Transcript/memory retention, who may read a clone's
+    memories of a user, and deletion rights?
+16. Brains' Api-Token custody: one token per maintainer/app held
+    by Brains, or per-clone tokens so one clone can be cut off
+    without touching the rest (§8.1)? Per Brains machine?
+17. Clone placement (§5): which Brains machine hosts which
+    clone — manual assignment, capacity-based, affinity
+    (voice/memory cache), failover when a local machine goes
+    offline, and how double-hosting the same clone is
+    prevented? Is placement stored on this API's clone row
+    or kept Brains-side?
