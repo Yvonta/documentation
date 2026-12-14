@@ -29,6 +29,27 @@ credits, consent), `yvonta-afterlife-design.md` (resident clones),
 > rewritten, not left alongside the new text. The literal Afterlife
 > goal and maintainer-pays metering are unchanged.
 
+> **Revision 2026-12-14 — decisions round (Dirk).** Dirk answered
+> the consolidated decisions (items 1–33 and 45–48 in
+> `yvonta-decisions-all.md`); this document is rewritten to match,
+> and superseded text is removed, not left standing. In short:
+> Brains is **C** (decided); **one clone per Brains process** —
+> scaling is many processes, and a clone may have multiple copies,
+> one in each of different worlds or realities; speaking
+> arbitration runs **between processes** via Axon's speaking-state
+> packages; autonomy defaults are decided (responsive / social in
+> family-home shared rooms / silent at night); Grok and ElevenLabs
+> are **only for testing or a machine deployed without a GPU** —
+> never a load-based backup or spill; partial transcripts **do**
+> stream to Brains while a human is still speaking; and the clone
+> **keeps its own history locally, in Brains — it remembers who it
+> talked to and when and learns from previous conversations, and
+> that cannot be turned off**, like people. There is no memory or
+> transcript write-back to the Yvonta API and no such API
+> endpoints; the API data model drops those tables (12 → 10).
+> Items 34–44 in the consolidated list remain open and are not
+> decided here.
+
 > **Revision 2026-12-13 — Brains designed (Dirk).** *(Historical
 > note, kept only as history; where it conflicts with the
 > 2026-12-14 revision above, the 2026-12-14 revision wins.)* The
@@ -68,16 +89,18 @@ a home firewall. Its connections are:
 
 - WebSocket to Axon — one per live clone participant; text in,
   text out (types in §12);
-- HTTPS to the Yvonta API — clone data, memories, balance, LLM
-  usage reports, transcript/memory write-back;
+- HTTPS to the Yvonta API (`https://yvonta.net`) — clone data,
+  balance, LLM usage reports. Brains' history and memories are
+  its own, kept locally (§11.2); the API holds none of them;
 - local calls to Cortex — **Ollama LLM only** in the normal Axon
   path. Cortex's Whisper/Chatterbox are not called by Brains for a
   normal Axon conversation; if Cortex speech is used at all, that
   is Axon's speech layer calling it, or a separate non-Axon use
   outside this design — be precise about which;
-- HTTPS to Grok — LLM backup only, when local load requires it and
-  the clone's consent allows it (§7). Speech backup providers are
-  Axon's concern, not Brains'.
+- HTTPS to Grok — **testing only, or when this machine is deployed
+  without a GPU** and the clone's consent allows it (§7). Grok is
+  never a load-based backup or spill. Speech providers are Axon's
+  concern, not Brains'.
 
 Nothing connects into Brains. The API never calls Brains and never
 depends on its source IP; anything Brains must learn (consent
@@ -90,7 +113,9 @@ What Brains never does:
 - render anything, or load a GLB (Womb/file service serves bodies to
   clients; Brains needs identity, persona and memory only — voice
   identity only as metadata, §7.3);
-- store the record of truth (the API/MariaDB does; Brains caches);
+- store the registry record of truth (the API/MariaDB does;
+  Brains caches clone records — but Brains' own conversation
+  history is Brains' own, kept locally, §11.2);
 - decide identity or balance (it asks the API);
 - serve inbound requests of any kind;
 - put AI into Axon or the API by the back door — no package type
@@ -107,9 +132,10 @@ upload". No Brains code exists. Cortex exists (FastAPI;
 Whisper/Chatterbox/Ollama) but was offline during design, so Brains
 is designed and first tested against mock providers. Of the API
 surface Brains needs, only `presona` and `balance` exist today
-(client-proven via EgoLink); clone-row fetch, memory recall/append,
-transcript append, usage report and user resolve are API finishing
-work with shapes designed in the companion documents. Axon today
+(client-proven via EgoLink); clone-row fetch, usage report and
+user resolve are API finishing work with shapes designed in the
+companion documents. There are no memory or transcript API
+endpoints: Brains keeps its history locally (§11.2). Axon today
 dispatches raw types 1/2/3 with no hello, movement or bye handling
 yet, and no Axon speech layer yet — that layer is designed in the
 Axon design. Appendix A separates proven, designed and inferred.
@@ -118,9 +144,9 @@ Axon design. Appendix A separates proven, designed and inferred.
 
 ## 2. Language and runtime shape
 
-### 2.1 Proposal: C, in Dirk's style
+### 2.1 Language: C, in Dirk's style — DECIDED 2026-12-14
 
-Brains is proposed as **pure C11**, matching Axon, Aura and the
+Brains is **pure C11** (Dirk decided, 2026-12-14), matching Axon, Aura and the
 planned standalone Yvonta API, reusing the LLM modules that move out
 of Axon (`grokllm`, `ollama`, `llmmanager`) and the libraries Axon
 already links: libwebsockets for the Axon socket, libcurl for
@@ -132,38 +158,41 @@ ecosystem — prompt assembly, memory extraction, arbitration,
 schedules, routing policy. Python would iterate faster on that logic
 and sits next to Cortex's FastAPI. But Python would be a second
 language island in a C ecosystem, reuse none of the Axon modules,
-complicate many-clones-per-process concurrency, and Dirk would be
+complicate the one-clone-per-process runtime (§2.2), and Dirk would be
 maintaining a style he did not choose. The logic-heavy parts are
 mitigated by making behaviour data-driven where it changes often:
 prompt templates, world-rules interpretation, autonomy parameters
 and routing thresholds live in config/JSON, not compiled constants,
 so tuning a clone's behaviour does not mean recompiling Brains.
 
-**[DECISION 1]** C as proposed, or Python next to Cortex. The Axon
-protocol and API contract are identical either way; this document
-assumes C.
+This decision is closed: C. The Axon protocol and API contract
+would have been identical either way; this document is written
+for C throughout.
 
-### 2.2 Process shape: many brains per process
+### 2.2 Process shape: ONE clone per Brains process — DECIDED 2026-12-14
 
-One Brains process hosts **many brains** — proposal: tens of clones
-per process, bounded by simultaneously *thinking* clones, not by
-resident count (sleeping/dozing clones cost almost nothing, §9).
-Each brain is a state machine with its own Axon connection, live
-history window and turn state; a failure in one brain (abort its
-turn, drop its connection, restart that brain) must not take the
-process or the other clones down. Process-per-clone is rejected for
-v1: a family home with three residents plus visitors' clones would
-be process soup, and arbitration between clones in one reality is
-far simpler inside one process (§6.3).
+**One Brains process hosts exactly one clone.** (This reverses the
+earlier many-brains-per-process proposal.) Scaling is **many
+processes**: a machine that hosts several live clones runs several
+Brains processes, and capacity grows by adding processes and
+machines, not by packing clones into one process. Each process is
+one clone's state machine with its own Axon connection, its own
+local history and its own turn state; a failure in one process
+takes down only that clone, which leaves Axon like any departing
+participant and can be restarted independently.
 
-Concurrency model, proposal: one event thread per brain for its
-Axon socket and turn state machine, plus a shared worker pool for
-LLM/API calls (those are network waits, not CPU, from Brains' side;
-the GPU work happens in Cortex or the cloud). The text path never
-blocks on API calls: memory write-back and usage reports go through
-a local outbox queue (§11.3). Exact threading is a build step
-detail; the contract is per-brain isolation and no global lock on
-the conversation path.
+Concurrency model: one event thread for the clone's Axon socket
+and turn state machine, plus worker handling for LLM/API calls
+(those are network waits, not CPU, from Brains' side; the GPU work
+happens in Cortex or, in the test/GPU-less case, the cloud). The
+text path never blocks on API calls: LLM usage reports go through
+a local outbox queue (§11.3). There is no per-brain isolation
+problem inside a process, because there is only one brain in it,
+and no global lock on the conversation path.
+
+Because arbitration can no longer happen inside one process, it
+runs **between processes** via Axon's speaking-state packages
+(§6.3).
 
 ### 2.3 What one brain holds in RAM
 
@@ -171,20 +200,24 @@ the conversation path.
 - clone record cache: `roletext`, `personavars`, `voiceid`,
   `voicesampleref` (metadata reference only, §7.3), consent flags,
   stewards, autonomy ceiling;
-- recalled memories (bounded selection) and the live history window;
+- its local history and memories (bounded selection for prompt
+  assembly, §11.2) and the live history window;
 - hearing state **as text**: who is nearby, room key, participant
   states, the current partial/final transcripts per speaker;
 - turn state: listening / thinking / speaking (speaking = streaming
   text to Axon, §4.4), floor holder, interruption flags;
 - route state: current LLM route (`cortex` or `cloud`) and
   stickiness, balance cache, chatter budget counters;
-- pending outbox items: LLM usage reports, transcript batches,
-  memory appends not yet acknowledged by the API.
+- pending outbox items: LLM usage reports not yet acknowledged
+  by the API. (History and memories are not outbox items: they
+  are written to Brains' own local store directly, §11.2.)
 
-Nothing in RAM is the record of truth. A Brains restart loses live
-history windows and in-flight turns; clones leave Axon (leave
-updates to others), reconnect with fresh hellos, re-fetch clone data
-and memories, and continue. Humans and Axon are unaffected.
+The clone record of truth stays in the API; Brains' conversation
+history lives in Brains' local store on disk, so it survives a
+restart. A Brains restart loses only the live history window and
+in-flight turns; the clone leaves Axon (leave updates to others),
+reconnects with a fresh hello, re-fetches clone data, reloads its
+local history, and continues. Humans and Axon are unaffected.
 
 ---
 
@@ -222,16 +255,21 @@ Rules, inherited from the API/Axon designs and binding on Brains:
   memory and record survive, only the login identity dies;
 - rotation is a new token on the row; Brains config is updated, the
   old token stops working at once;
-- a clone is embodied by **exactly one brain in exactly one
-  reality at a time** — duplicate hello is refused (exact rule
-  **[DECISION 8]**), so two Brains machines can never double-embody
-  grandmother.
+- within one reality a clone is embodied by **exactly one brain**:
+  a second hello for the same clone in the same reality is
+  refused, so two Brains machines can never double-embody
+  grandmother in the same room. **Across different worlds or
+  realities a clone CAN have multiple copies** (decided
+  2026-12-14): one copy in each of different worlds or realities,
+  each copy its own Brains process with its own local history.
 
-How clone credentials are provisioned to a Brains machine without a
-human pasting tokens — maintainer/world-operator authority via the
-API, never hardcoded — is **[DECISION 7]**. Until then, manual
-config on Dirk's own machine is acceptable for the MVP, and the
-design must not bake that in as the only path.
+Who may start a brain is **decided (2026-12-14)**: starting a
+brain takes maintainer/world-operator authority via the API, and
+clone credentials are provisioned that way, never hardcoded.
+Manual config on Dirk's own machine is acceptable for the MVP,
+and the design must not bake that in as the only path. Each clone
+has its own scoped `userid`; there is no shared service key that
+can impersonate all clones.
 
 ---
 
@@ -247,10 +285,13 @@ The brain receives human speech **as text from Axon**: chat/text
 packages (type 1) per speaker, carrying speaker participant id and
 kind. Axon runs STT **once per human speaker utterance / hearing
 context** — not once per clone listening — and delivers the result
-to the clones in the hearing set. Where Axon enables it, Brains
-receives **streaming partial transcripts** while the human is still
-talking, and the **final text triggers thinking** (§4.3); partials
-may warm the decide step but never trigger a spoken reply. Typed
+to the clones in the hearing set. **Partial transcripts DO stream
+to Brains while the human is still speaking** (decided 2026-12-14,
+reversing the earlier final-transcripts-only proposal), so the
+clone can start thinking sooner — the decide step, prompt skeleton
+and early LLM work may run on partials. The **final transcript
+confirms the turn** (§4.3); a spoken reply is based on the final
+text, never on a partial alone. Typed
 chat (also type 1) enters the same pipeline — for typed chat the
 text simply *is* the utterance, with no STT stage anywhere.
 
@@ -304,14 +345,16 @@ contains, in order of stability:
 2. persona: `roletext` plus `personavars` from the clone row,
    rendered with `invars` — location, room, clothing, datetime,
    conversation partner, nearby participants;
-3. memories: bounded selection recalled from the API (importance
-   and recency, provenance respected, §11.2), attributed where
-   family-contributed ("your mother told me…");
+3. memories: bounded selection recalled from Brains' **own local
+   history/memories** (importance and recency, provenance
+   respected, §11.2), attributed where family-contributed
+   ("your mother told me…");
 4. live history window: this conversation so far, including turns
    the brain heard but did not answer;
 5. the current turn — the final STT text (or typed text) from Axon.
 
-The LLM streams tokens (Ollama in Cortex, Grok in cloud). Brains
+The LLM streams tokens (Ollama in Cortex; Grok only on a
+test or GPU-less deployment, §7.1). Brains
 never sends the maintainer Api-Token or clone `userid` to a
 provider, and what leaves to the cloud is exactly the assembled
 prompt — which is why LLM cloud consent is enforced here (§7).
@@ -365,27 +408,36 @@ Nearby state updates from Axon tell the brain who walked up, who
 left, and who is in which room — presence truth is a brain in Axon,
 not an API record.
 
-### 4.6 Remember
+### 4.6 Remember — locally, and it cannot be turned off
 
-During the session, in small batches, and at bye, the brain writes
-back through dedicated API endpoints: transcript appends (clone,
-speaker, world, `roomkey`, text, time) and extracted memories
+The clone remembers. During the session, in small batches, and at
+bye, the brain writes to **its own local history store on the
+Brains machine** — never to the Yvonta API (there are no memory or
+transcript API endpoints anymore). It records who it talked to
+and when, the conversations as text (human turns as Axon's STT
+text, clone turns as Brains' own text, trimmed to what was
+actually delivered, §6.2), and extracted memories
 (fact/event/preference/relationship/summary, importance,
-provenance). The transcript text Brains works from is the text it
-received and sent via Axon — human turns as Axon's STT text, clone
-turns as Brains' own text, trimmed to what was actually delivered
-(§6.2). Only what consent and retention policy allow, only
-conversations the brain could hear. Selection and extraction
-intelligence is Brains'; storage, retention and expiry enforcement
-are the API's. Detail in §11.
+provenance). From that local history the clone **learns from
+previous conversations** and recalls them in later prompt
+assembly (§4.3, §11.2).
+
+**This cannot be turned off** — decided 2026-12-14, and it is the
+same with people. There is no "don't remember this visit" option,
+no 90-day transcript retention default, and no quiet-room
+transcript-off memory rule. A quiet room still suppresses
+*initiation* (§6.1); it does not switch memory off. Local writes
+carry a local `requestid` duplicate protection so a crash or
+restart never doubles an entry (§11.2). Detail in §11.
 
 ---
 
 ## 5. One conversation, end to end
 
 1. Brain starts (on demand, by schedule, or resident): fetch clone
-   row + consent + world rules behaviour subset + recalled
-   memories from the API; check maintainer balance.
+   row + consent + world rules behaviour subset from the API;
+   load its own local history/memories from its local store;
+   check maintainer balance.
 2. Connect WebSocket to Axon (`persona-protocol` subprotocol),
    send hello type 5 `apikey + userid` as the first package,
    nothing before hello.
@@ -396,8 +448,10 @@ are the API's. Detail in §11.
    map version + `geometryhash`, and the participant context/flags
    Brains needs for consent coordination (§7.2).
 4. Human speaks; Axon runs STT once for that utterance, delivers
-   streaming partials (where enabled) and then the final text
-   (type 1) to the hearing-set brains; end-of-speech is type 3.
+   streaming partial transcripts and then the final text
+   (type 1) to the hearing-set brains — partials let the clone
+   start thinking sooner, the final text confirms the turn;
+   end-of-speech is type 3.
 5. Decide: addressed, autonomy allows, floor free, budget and
    balance allow → set thinking state (~200 ms), assemble prompt,
    stream LLM, sentence-split, stream text sentence-by-sentence
@@ -405,9 +459,10 @@ are the API's. Detail in §11.
    Axon synthesises the clone's voice once, spatialises it and
    plays it to the human clients; if not, the text stays text.
 6. Barge-in or completion: turn closes (§6.2), state back to
-   listening/idle; transcript of what was *actually delivered*
-   queued for write-back; Brains' LLM usage report queued (§11.3) —
-   Axon separately reports the STT/TTS usage it performed.
+   listening/idle; what was *actually delivered* is appended to
+   Brains' **local** history; Brains' LLM usage report queued
+   (§11.3) — Axon separately reports the STT/TTS usage it
+   performed.
 7. Idle: autonomy/schedule behaviour (§6.4, §9) — greet, join,
    wander, doze. Bye type 6 (empty payload) on shutdown, pause,
    revocation learned, or schedule sleep; disconnect without bye
@@ -479,25 +534,30 @@ chattering to an empty room. Rules:
   Clone-to-clone exchange is text-only (§4.4), so its cost is LLM
   cost only — no STT/TTS spend.
 - A visitor joining a clone conversation is included naturally.
-  No clone-only secrets from stewards — same transcript retention
-  and access as visits.
+  No clone-only secrets from stewards — the clone's local history
+  of clone-to-clone talk is its own memory, like its memory of
+  visits (§11.2).
 
-Arbitration channel: brains in one process arbitrate in-process.
-Across Brains machines, coordination is **inside Brains** —
-peer-to-peer between machines or a per-reality coordinator brain —
-**never in Axon** (Axon must not grow a speaking scheduler; its
-speech layer converts, it does not arbitrate). Sharding placement
-by world (§9.2) keeps most arbitration local. Exact cross-machine
-mechanism is **[DECISION 9]**; v1 proposal: one Brains machine per
-reality's resident clones, so arbitration is in-process and the
-channel question is deferred honestly.
+Arbitration channel (decided 2026-12-14): with one clone per
+process, arbitration runs **between processes via Axon's
+speaking-state packages** — the type 7+ control packages with JSON
+payloads carry who is speaking / wants the floor, and the clone
+processes of one reality coordinate through them. The resident
+clones of one reality run on **one machine**, so those processes
+are local to each other. Axon relays the speaking state; it does
+not grow a speaking scheduler — its speech layer converts, it
+does not arbitrate. **Human barge-in always wins** (§6.2).
+**Clone-to-clone conversation is ON** (decided 2026-12-14), with
+a small hourly budget, **living room only**.
 
 ### 6.4 Autonomy levels
 
 Set per world (`cloneautonomy` in `worlds.rules`), enforced by
 Brains, never Axon; a steward can lower a clone's level, never
 raise it above the world level. A world rule can only restrict
-clone consent, never widen it.
+clone consent, never widen it. **Defaults decided 2026-12-14:**
+`responsive` generally, `social` in family-home shared rooms,
+`silent` at night.
 
 | Level | Behaviour |
 |---|---|
@@ -519,24 +579,30 @@ caps; credits exhausted → quiet/resting (§11.4).
 ### 7.1 Routing — LLM only
 
 Brains calls **LLM providers only**, directly; there is no proxy
-anywhere. **Cortex is primary for the LLM — Ollama, on the same
-local machine. Grok (LLM) is backup depending on local load.**
-That is the whole Brains routing table. Session stickiness: a
-conversation does not change LLM route mid-conversation because a
-threshold wobbled. Health signals (local queue depth, GPU memory,
-provider latency/error rate) and a circuit breaker per provider
-prevent retry storms; spill thresholds are config, tuned by
-measurement, **[DECISION 10]**.
+anywhere. **Cortex is the route for the LLM — Ollama, on the same
+local GPU machine.** Grok (LLM) is **not** a backup and there is
+**no load-based spill**: Grok and ElevenLabs are used **only for
+testing, or when a machine is deployed without a GPU** (decided
+2026-12-14, correcting the earlier load-backup framing). That is
+the whole Brains routing table. Session stickiness: a conversation
+does not change LLM route mid-conversation. Health signals (local
+queue depth, GPU memory, provider latency/error rate) and a
+circuit breaker per provider prevent retry storms; when Cortex is
+unavailable the clone waits or rests honestly (§10) rather than
+spilling under load.
 
 **Speech providers are Axon's, not Brains'.** Which STT/TTS engines
-Axon uses (its own local stack, Cortex speech called by Axon, or
-cloud speech), how Axon routes and sticks speech per conversation,
-and Axon's speech circuit breakers are designed in the Axon design.
-Brains has no speech routing, no speech keys and no speech spill
-decision.
+Axon uses (its own local stack, or Cortex speech called by Axon as
+the shared speech service — decided 2026-12-14), how Axon routes
+and sticks speech per conversation, and Axon's speech circuit
+breakers are designed in the Axon design. The same no-load-spill
+rule holds there: cloud speech (ElevenLabs) is for testing or a
+GPU-less deployment, never a load backup. Brains has no speech
+routing, no speech keys and no speech routing decision.
 
-Warm persistent keep-alive connections Brains→Cortex (LLM) and
-Brains→Grok; no per-request TLS handshake on the latency path.
+Warm persistent keep-alive connections Brains→Cortex (LLM), and
+Brains→Grok on a test/GPU-less deployment; no per-request TLS
+handshake on the latency path.
 Provider keys live only in Brains config/secret store (§13.2) —
 for LLM providers only. Retries only when safe: no double provider
 spend, no double metering; a failed LLM request is not reported
@@ -549,15 +615,16 @@ must hold in both:
 
 - **LLM (Brains enforces):** the `consentcloud` flag stored in the
   API is enforced in Brains' LLM routing: `consentcloud =
-  ownhardwareonly` (the data-model default) means Cortex/Ollama
-  only, however loaded — the clone waits or rests rather than
-  spills its prompt to Grok. `consentcloud = allow` permits LLM
-  backup. Missing or unknown consent is treated as
-  own-hardware-only. Proposed Afterlife default:
-  `ownhardwareonly`, cloud opt-in. No training on clone material
-  ever; cloud is inference only. Consent is read with the clone-row
-  fetch and refreshed on a TTL; revocation stops future spill from
-  the next refresh — freshness TTL is **[DECISION 12]**.
+  ownhardwareonly` (**the decided default, 2026-12-14**) means
+  Cortex/Ollama only, however loaded — the clone waits or rests
+  rather than sending its prompt to Grok. Cloud is **opt-in only**
+  (`consentcloud = allow`), and even then Grok is used only for
+  testing or on a machine deployed without a GPU — never as a
+  load-based backup. **Missing or unknown consent is treated as
+  own-hardware-only.** No training on clone material ever; cloud
+  is inference only. Consent is read with the clone-row fetch and
+  refreshed on a TTL; revocation takes effect at the next refresh
+  and stops any future cloud use from then.
 - **Speech (Axon enforces, Brains must not undermine):** Axon
   enforces speech consent for its STT/TTS choices. Brains must not
   ask Axon to violate speech consent: Brains sends its text to Axon
@@ -588,8 +655,10 @@ routing. Voice consent is the sharpest consent (§14); a clone
 without voice consent is delivered as text/subtitles only, or in a
 neutral Axon-side voice per steward setting — again Axon's
 enforcement, with Brains coordinating only via the §7.2 flags.
-Whether Axon's voice cache retention affects Brains at all is an
-open decision (§16).
+Axon's voice cache is **session-only** (decided 2026-12-14):
+cached only for the reality session and dropped when the clone
+leaves or the reality ends; Brains supplies nothing for it beyond
+the clone-row metadata.
 
 ---
 
@@ -615,14 +684,15 @@ and logs (milliseconds, numeric ids only), at Brains' boundaries:
 Brains logs no TTS timestamps — synthesis happens in Axon, and
 Axon instruments its own STT/TTS boundaries. Fix the biggest term
 first — expected: Axon STT finalisation and LLM time-to-first-token.
-Stream everything: Axon STT partials while the human talks can
-reduce the wait (the decide step and prompt skeleton can be ready
-before the final text lands; only the reply waits for the final),
-LLM token streaming, sentence-by-sentence text streaming to Axon;
-never buffer a whole turn anywhere in Brains. Load routing is also
-latency-aware: a loaded local GPU that would answer in 3 s is worse
-than a consented cloud LLM spill that answers in 0.8 s — subject
-always to §7.2 consent. The listening/thinking state within
+Stream everything: Axon STT partials stream to Brains while the
+human talks (decided 2026-12-14), so the decide step, the prompt
+skeleton and early thinking can be ready before the final text
+lands; only the spoken reply waits for the final transcript,
+which confirms the turn. LLM token streaming,
+sentence-by-sentence text streaming to Axon; never buffer a whole
+turn anywhere in Brains. There is no latency escape to the cloud:
+a loaded local GPU is waited out or the clone rests honestly —
+Grok is never a load/latency spill (§7.1). The listening/thinking state within
 ~200 ms hides the remainder honestly: it feels responsive even if
 voice (via Axon TTS) starts at 900 ms, and it is never faked before
 the brain has actually taken the turn.
@@ -641,8 +711,10 @@ start (§14).
 
 A resident clone (`resident = 1`, `worldid` = home world,
 `worldmembers` role `member`, never `editor`) is a brain that
-stays: to Axon, a participant who never says bye. Exactly one
-reality at a time, one home world in v1. Brains executes the
+stays: to Axon, a participant who never says bye. One copy per
+reality; a clone **can have multiple copies, one in each of
+different worlds or realities** (decided 2026-12-14), each copy
+its own Brains process. One home world in v1 per copy. Brains executes the
 resident's schedule as movement intent plus state; Axon integrates
 movement authoritatively. Rhythm: morning leave home room, greet;
 day activities by place and neighbours (sit, visit, animation state
@@ -669,24 +741,27 @@ Axon (§11.3). Presence truth is a brain in Axon: absent brain means
 away (one-to-one) or not spawned (worlds), never an idle animation
 pretending a brain is home.
 
-### 9.2 Many clones, many machines
+### 9.2 Many clones: many processes, many machines
 
-One local GPU hosts a bounded number of *simultaneously thinking*
+Scaling is **many processes** (one clone per process, §2.2). One
+local GPU hosts a bounded number of *simultaneously thinking*
 clones (the bound is LLM throughput now, not speech conversion —
 Axon carries the shared speech load); sleep tiers let resident
-count exceed that by far. Multiple Brains machines each host clones
-and log into the same Axon reality; Axon sees more participants,
-the API sees more metering reports (LLM from Brains, speech from
-Axon). Placement proposal: **shard by world**, so a family's clones
-share a machine and arbitration stays local (§6.3). Which machine
-hosts which clone (manual config, API-recorded home, least-loaded
-claims), failover when a machine is off, and double-hosting
-prevention beyond duplicate-hello refusal are **[DECISION 8]**.
-Machine off means its clones are **away**: visitors told plainly,
-human-to-human visiting still works — "the house is there,
-grandmother is resting/away", never an error page. Adoption of
-orphaned clones by another machine is later work; v1 honesty beats
-v1 magic.
+count exceed that by far. Multiple Brains machines each run clone
+processes and log into the same Axon reality; Axon sees more
+participants, the API sees more metering reports (LLM from Brains,
+speech from Axon). The resident clones of one reality run on
+**one machine**, so their between-process arbitration (§6.3)
+stays local. Which machine hosts which clone is
+maintainer/world-operator provisioning via the API (manual config
+on Dirk's machine is acceptable for the MVP, §3); within one
+reality, double-hosting is prevented by the same-reality
+duplicate-hello refusal (§3), while copies in *different*
+realities are allowed and intended. Machine off means its clones
+are **away**: visitors told plainly, human-to-human visiting
+still works — "the house is there, grandmother is resting/away",
+never an error page. Adoption of orphaned clones by another
+machine is later work; v1 honesty beats v1 magic.
 
 Brains placement, stated plainly: a Brains machine still belongs
 **near Cortex for LLM latency** (Ollama hop). It does **not** need
@@ -700,19 +775,19 @@ speech layer does, wherever Axon runs it.
 | Failure | Brains behaviour |
 |---|---|
 | Axon speech layer down (STT/TTS) | Text still works: typed chat in, clone text out as subtitles/text, clone-to-clone unaffected. Human voice turns simply do not arrive as text until STT recovers — Brains does not fall back to doing its own STT/TTS. Brains keeps brains connected, states set honestly (listening/text-only), no fake speech on either side. |
-| LLM down — Cortex (Ollama) | Spill LLM to Grok if consent allows; else clone honestly quiet, sets state, optionally a text/chat line via Axon, keeps listening/moving, retries with backoff. Never fake an answer. |
-| LLM down — cloud (Grok) | Fall back to Cortex or wind down gracefully; failed requests not metered. |
+| LLM down — Cortex (Ollama) | Clone honestly quiet, sets state, optionally a text/chat line via Axon, keeps listening/moving, retries with backoff. **No spill to Grok** — Grok is only for testing or a GPU-less deployment (§7.1). Never fake an answer. |
+| LLM down — cloud (Grok, test/GPU-less deployment only) | Wind down gracefully to Cortex when it returns; failed requests not metered. |
 | Axon disconnect/restart | Reconnect with fresh hello, backoff, no retry loop on refused credential; context survives in Brains/API, position resets to spawn. Humans unaffected beyond the clone leaving/returning. |
-| API down | Live clones continue on cached clone data/consent/balance; LLM usage reports, transcripts, memories queue in the outbox (§11.3); new brain starts may wait. Hello refusal at Axon if resolve cannot run — clean refusal, live sessions unaffected. |
-| GPU overload (LLM) | LLM routing spills (consent permitting), dozing clones stay dozing, clone-to-clone chatter cut first, then autonomy lowered; visitor conversation is last to degrade. (Axon-side speech overload is Axon's degradation problem.) |
-| Revoked/paused mid-session | Learned on next API call or refused hello; brain stops embodying, says bye, does not restart until un-revoked. Push-to-Axon drop is stronger, **[DECISION 13]**. |
+| API down | Live clones continue on cached clone data/consent/balance; LLM usage reports queue in the outbox (§11.3); local history is unaffected (it never depended on the API); new brain starts may wait. Hello refusal at Axon if resolve cannot run — clean refusal, live sessions unaffected. |
+| GPU overload (LLM) | **No spill** — dozing clones stay dozing, clone-to-clone chatter cut first, then autonomy lowered; visitor conversation is last to degrade. (Axon-side speech overload is Axon's degradation problem.) |
+| Revoked/paused mid-session | **Decided (2026-12-14):** Brains notices at its next API check and stops the clone neatly (says bye, does not restart until un-revoked); a revoked clone is refused at its next hello. A direct push-drop via Axon is a later, stronger form. |
 | Insufficient credits | §11.4: finish in-flight turn, one graceful line **as text** (Axon voices it if a human is listening and credits/rules allow), present-but-quiet or rest, steward/maintainer notified via API. Never ask a visitor for money. |
-| Brains process crash | Clones leave Axon; supervisor restarts process; brains re-hello, re-fetch, resume. Outbox on disk survives, so metering/write-back is not lost or doubled. |
-| Bad data from API/provider | Validate everything (bounded strings, finite numbers, JSON shape); a malformed clone row pauses that brain, never crashes the process or other clones. |
+| Brains process crash | That one clone leaves Axon; supervisor restarts its process; the brain re-hellos, re-fetches, resumes. Outbox and local history on disk survive, so metering is not lost or doubled and history entries are not doubled (local `requestid` protection, §11.2). Other clones' processes are unaffected. |
+| Bad data from API/provider | Validate everything (bounded strings, finite numbers, JSON shape); a malformed clone row pauses that clone's process, never other clones' processes. |
 
 Backpressure discipline: a slow LLM provider or API never blocks
 the conversation path; queues are bounded, oldest movement intent
-drops first, text turns never queue behind write-back.
+drops first, text turns never queue behind usage reports.
 
 Text-only degradation is a designed state, not an error: if speech
 is unavailable at either edge (Axon STT down for a human, Axon TTS
@@ -724,13 +799,22 @@ speech recovers, without Brains changing anything.
 
 ## 11. API contract: records, memory, metering, credits
 
-Brains↔API is outbound HTTPS, JSON-RPC 2.0, `Api-Token` header,
+Brains↔API is outbound HTTPS to the canonical host
+**`https://yvonta.net`** (decided 2026-12-14; the API runs on a
+VPS; the port-80 HTTP redirect is only for website visitors),
+JSON-RPC 2.0, `Api-Token` header,
 double `code/message/data` convention (JSON-RPC `error` and
 `result.code`; success is `code == 0` at both levels) — new methods
 follow it or shipped clients break. Brains-facing calls carry
-Api-Token **plus the clone's `userid`**; exact per-endpoint auth is
-unconfirmed in the API design and must be settled when built
-(**[DECISION 14]**). All field names lowercase, no underscores, no
+Api-Token **plus the clone's `userid`** (decided 2026-12-14).
+User resolve is a **separate API method** (not an extension of
+`presona`): Axon asks the API whether the participant in the hello
+(`apikey + userid`) has permission, and the API returns a
+`sessionid` to Axon that is **valid for that one Axon connection
+only**. Axon receives no persona, memories or balance from
+resolve. Brains fetches clone records (persona/voice/avatar/
+consent) via its own API access — and receives **no memories from
+the API**, because memories are Brains' own (§11.2). All field names lowercase, no underscores, no
 camelCase, except load-bearing legacy spellings (`presona` stays
 exact). Endpoint names below marked *to build* are design
 proposals, not hard-coded facts.
@@ -739,12 +823,11 @@ proposals, not hard-coded facts.
 |---|---|---|
 | `presona(name, invars)` → `owner, name, role, voice` | exists | Compatibility clone fetch; `invars` accepted, ignored server-side going forward; assembly is Brains work. The returned `voice` is metadata for Brains (§7.3); Axon is the voice consumer at synthesis time. |
 | `balance` → maintainer `balancecredits` | exists | Check before spend (§11.4) |
-| Clone-row fetch (Api-Token + `userid`) | to build | Full clone record + consent flags + world rules behaviour subset |
-| Memory recall | to build | Bounded selection for prompt assembly (§11.2) |
-| Memory append / transcript append | to build | Batched write-back, at bye (§11.2) |
+| Clone-row fetch (Api-Token + `userid`) | to build | Full clone record (persona/voice/avatar/consent) + world rules behaviour subset |
 | Usage report | to build | Idempotent metering debit — **LLM usage only from Brains** (§11.3) |
+| ~~Memory recall / memory append / transcript append~~ | **removed 2026-12-14** | **Do not build.** Brains keeps its history locally (§11.2); the API has no memory/transcript endpoints and the data model drops those tables (12 → 10) |
 | Map geometry `GET /v1/worlds/{worldid}/map/geometry?version={n}` | designed | Movement intent/room awareness; `ETag` = `geometryhash`, cache by hash |
-| User resolve | to build, called by **Axon** | Brains depends on it at hello; returns `id, type, name, worldid, ownerid, maintainerid` (+ map version/hash for world entry) |
+| User resolve | to build, called by **Axon** | Brains depends on it at hello; the API returns a `sessionid` valid for that one Axon connection (plus the participant context Axon needs; no persona, memories or balance) |
 
 Brains does not use `sessionid`, does not need the avatar GLB, and
 must not build on the legacy PHP AI endpoints (`llm.php`,
@@ -773,54 +856,70 @@ Who consumes which clone fields, explicitly:
 | Field(s) | Consumed by Brains | Consumed by Axon |
 |---|---|---|
 | `roletext`, `personavars` | Yes — prompt assembly | No |
-| memories / transcripts | Yes — recall, extraction, write-back | No (Axon only passes text through / converts it) |
+| memories / transcripts | **Local to Brains** — its own history store (§11.2); the API holds none | No (Axon only passes text through / converts it) |
 | `voiceid`, `voicesampleref` | Metadata only — may reference the identity, never resolves or synthesises it | **Yes — resolves to the TTS voice/sample when synthesising for a human listener** |
-| `consentcloud` | Yes — gates Brains' LLM cloud spill | Yes, for Axon's own speech routing/consent (Axon design) |
+| `consentcloud` | Yes — gates any cloud LLM use (test/GPU-less only, §7.2) | Yes, for Axon's own speech routing/consent (Axon design) |
 | `consentrecording`, autonomy/world behaviour rules | Yes — behaviour, memory, initiation | Presence/room/audio enforcement only |
 
 A world rule can only restrict clone consent, never widen it.
 
-### 11.2 Memory and transcripts
+### 11.2 Memory and history — Brains' own, local, always on
 
-Three layers, written by Brains, stored and retention-enforced by
-the API, recalled for prompt assembly:
+**Decided 2026-12-14 (the big change).** The clone — Brains —
+keeps its **own history itself, locally** on the Brains machine.
+It remembers who it talked to and when, and it **learns from
+previous conversations**. This **cannot be turned off** — it
+cannot be with people either. Consequences, applied throughout
+this design:
 
-1. **Life memory** — curated, attributed, permanent until edited;
-   seed memories from creation, family-contributed with provenance.
+- There is **no memory or transcript write-back to the Yvonta
+  API**, and no memory/transcript API endpoints. The API data
+  model drops the `memories` and `transcript` tables (12 → 10).
+- There is **no "don't remember this visit" option**.
+- There is **no 90-day transcript retention default** and no
+  quiet-room transcript-off rule for memory. (Quiet rooms still
+  suppress initiation, §6.1 — behaviour, not memory.)
+- Prompt assembly (§4.3) uses Brains' **local** history and
+  memories. Brains fetches clone *records* from the API; it does
+  not receive memories from the API.
+
+Three layers, all local to Brains:
+
+1. **Life memory** — curated, attributed; seed memories from
+   creation, family-contributed with provenance.
 2. **World memory** — visits, events, clone meetings,
    anniversaries; extracted by Brains, importance-ranked,
-   summarised; low-importance memories decay. The clone may say
-   "I don't remember exactly" — designed forgetting beats invented
-   recall.
-3. **Conversation memory** — live history window in Brains RAM;
-   durable form is `transcripts` under retention (proposed 90
-   days, quiet-room transcripts off by default).
+   summarised. The clone may say "I don't remember exactly" —
+   designed forgetting (summarising, ranking) beats invented
+   recall; that is a quality mechanism, not a retention switch.
+3. **Conversation history** — the live history window in RAM,
+   with its durable form in Brains' local history store: who
+   talked, to whom, where (`worldid`, `roomkey`), when, and the
+   text — human turns are Axon's STT text as delivered to
+   Brains, clone turns are Brains' text as actually delivered
+   (§6.2).
 
-`memories` rows: `cloneid`, `aboutuserid`, `kind`
+Local memory entries carry `cloneid`, `aboutuserid`, `kind`
 (`fact`/`event`/`preference`/`relationship`/`summary`), `text`,
-`importance` 0–100, `expiresat`. Recall is bounded (designed query:
-importance then recency, limit 50); selection intelligence —
+`importance` 0–100. Recall for prompt assembly is bounded
+(importance then recency, limit 50); selection intelligence —
 what is relevant to this visitor, this room, this topic — is
-Brains'. `transcripts` rows: `cloneid`, `speakerid`,
-`speakerkind`, `worldid`, `roomkey`, `text`, `spokenat`,
-`expiresat`. Transcript text is text: human turns are Axon's STT
-text as delivered to Brains, clone turns are Brains' text as
-actually delivered (§6.2). Known gap: no conversation/session id
-field yet; append idempotency/dedupe is unspecified in the API
-design — Brains' outbox retry would duplicate rows unless the
-endpoints gain a dedupe key (**[DECISION 15]**; proposal:
-client-supplied `requestid` on appends, same pattern as usage
-reports).
+Brains'.
+
+**Crash/restart protection (kept from the old write-back
+design, now local):** every local history/memory write carries a
+local `requestid`, so a crash or restart **never doubles an
+entry** — a retried write with the same `requestid` is recognised
+as already recorded.
 
 **Private stays private** is the hardest Brains correctness
 requirement: what visitor A said in a closed room is not repeated
 to visitor B or other clones unless A allowed sharing. Extraction
 tags provenance (`aboutuserid`, room, participants); recall and
-prompt assembly respect it. Test it like security. Consent gates
-each layer: `consentrecording = 0` or a visitor's "don't remember
-this visit" means the conversation happens and is forgotten —
-no transcript, no extraction, and the recording indicator (§12.3)
-says so truthfully.
+prompt assembly respect it. Test it like security. Note what this
+is not: it is not a memory on/off switch — the clone remembers
+the conversation; provenance governs what it may *repeat*, the
+same social rule people live by.
 
 ### 11.3 Usage metering: maintainer pays, idempotent, no double count
 
@@ -845,32 +944,34 @@ inserts `usagereports`, debits the maintainer behind the token
 (`maintainerid` payer, `cloneid` spender) and writes the
 append-only `creditledger` in one transaction. Unique `requestid`
 is the gate: retry after outage answers "already recorded" and
-debits nothing. Late reports debit on arrival and may take balance
-negative; the next balance check stops new spend. Failed provider
+debits nothing. **Usage-report rules decided 2026-12-14:**
+`requestid` idempotency, a **24-hour late-report window**, the
+**balance never goes negative**, and **trusted machines only in
+v1** (no outside-developer Brains reporting until a stronger trust
+model exists). Failed provider
 requests are not reported, or reported as zero — never debited.
 Only actually delivered turns are metered (§6.2): LLM work for
 text that was aborted before any delivery follows the aborted-turn
 rule settled with the price table, and undelivered generated text
 is never presented as a delivered conversation.
 
-Who computes `creditscharged` — Brains/Axon report units and the
-API prices them, or the reporter sends the charge — is ambiguous
-in the companion designs (**[DECISION 16]**; proposal: API prices,
-so pricing changes need no redeploy, and `units` semantics per
-stage are defined with the price table). Pricing must cover
-worst-case cloud cost; same price both routes unless Dirk decides
-otherwise, with `route` recorded so route-pricing stays possible.
-Trust boundary: the API debits what reporters report, so the report
-endpoint needs strict auth, per-report unit sanity caps and
-anomaly logging; under-reporting by outside-developer Brains
-machines (signed reports / spot checks / trusted machines only)
-is **[DECISION 17]** before outside maintainers run Brains.
+Who computes `creditscharged`: Brains/Axon report units and the
+API prices them (so pricing changes need no redeploy, and `units`
+semantics per stage are defined with the price table). Credit
+pricing is decided (2026-12-14): Mollie first (iDEAL), **1 credit
+= €0.01**, packs, no expiry, free sandbox test credits (§11.4 and
+the ecosystem design). Trust boundary: the API debits what
+reporters report, so the report endpoint needs strict auth,
+per-report unit sanity caps and anomaly logging; in v1 only
+**trusted machines** run Brains (decided 2026-12-14), which is
+what makes under-reporting a non-issue for now.
 
-Reports, transcript batches and memory appends go through a
-**local outbox** on the Brains machine: persisted before sending,
-retried with backoff, removed on acknowledgement. API outage
-queues work; it never blocks conversation and never double-reports.
-Queue limits during long outages are **[DECISION 15]**.
+**Usage reports** (and only usage reports) go through a **local
+outbox** on the Brains machine: persisted before sending, retried
+with backoff, removed on acknowledgement. API outage queues
+reports; it never blocks conversation and never double-reports.
+History and memory writes are local (§11.2) and never enter this
+outbox.
 
 ### 11.4 Balance and insufficient credits
 
@@ -917,7 +1018,10 @@ offset 16 uint8  payload[4096]
 
 Hello carries identity only — no persona name, world id, `invars`
 or `sessionid`; which persona/world a hello joins is settled via
-the API first (join/placement, **[DECISION 8]**). Refusal is a
+the API first (join decided 2026-12-14: an API join call returns
+the Axon endpoint + context). At hello, Axon asks the API (user
+resolve, §11) whether this `apikey + userid` has permission, and
+the API returns a `sessionid` valid for that one Axon connection. Refusal is a
 clean error package with reason code (invalid credential, revoked,
 no world access, service unavailable) then close; Brains never
 retries a refused credential in a loop. Brains validates
@@ -954,17 +1058,19 @@ room isolation as audio.
 
 ### 12.3 Recording indicator and optional viseme metadata
 
-When a brain is transcribing-from-text/remembering (i.e. keeping a
-transcript or extracting memory from the text it received), it
-signals a type 7+ recording indicator; clients show it on the clone
-and room header. The indicator is only as truthful as the brain —
-Brains must signal truthfully, including when consent means *not*
-remembering. Optional later enhancement: viseme/phoneme timing
+A brain always remembers (§11.2 — it cannot be turned off), so
+when a brain is present and hearing, it signals a type 7+
+recording/remembering indicator; clients show it on the clone and
+room header, and Aura shows one short notice on entering a world
+whose clones remember conversations, like people do (decided
+2026-12-14). The indicator is only as truthful as the brain —
+Brains must signal it truthfully whenever it is hearing. Optional later enhancement: viseme/phoneme timing
 metadata — if built, it is produced alongside Axon's TTS in Axon,
 not by Brains; clients may blend it with audio-derived lip-sync,
-and absent metadata never blocks a moving mouth. Exact type numbers
-and JSON shapes for 7+ are agreed with Axon/EgoLink/Aura in the
-build step (**[DECISION 11]**).
+and absent metadata never blocks a moving mouth. Control messages
+use packet types 7+ with JSON payloads, shared by Axon/EgoLink/Aura
+and Brains (decided 2026-12-14); the exact type numbers and JSON
+shapes are written down with Axon/EgoLink/Aura in the build step.
 
 ---
 
@@ -988,18 +1094,17 @@ speech router); those live with Axon's speech layer:
 
 | Module | Responsibility |
 |---|---|
-| `main.c` | config, supervisor, start/stop brains |
-| `brain.c/.h` | one clone runtime: state machine listen/decide/think/speak(text)/move/remember |
-| `brains.c/.h` | process: many brains, placement, arbitration in-process |
+| `main.c` | config, supervisor, start/stop the one brain |
+| `brain.c/.h` | the one clone runtime of this process: state machine listen/decide/think/speak(text)/move/remember |
 | `buspackage.h` | shared wire structs/types (same as Axon/Aura) |
 | `axonclient.c/.h` | Axon **text** client: WebSocket to Axon, hello/bye, type 1/3/4 + control, package validation, reconnect |
-| `yvontaapi.c/.h` | API HTTPS client: clone fetch, memory, balance, LLM usage report, outbox |
+| `yvontaapi.c/.h` | API HTTPS client: clone fetch, balance, LLM usage report, outbox (no memory calls — history is local) |
 | `cortex.c/.h` | Cortex **LLM only** client (Ollama), warm connections |
 | `grokllm`, `ollama`, `llmmanager` | LLM provider clients inherited from Axon, adapted |
-| `router.c/.h` | **LLM** routing only: load, consent, stickiness, circuit breaker |
+| `router.c/.h` | **LLM** routing only: Cortex route, consent gate for the test/GPU-less cloud route, stickiness, circuit breaker |
 | `persona.c/.h` | prompt assembly, invars rendering, history window |
-| `memory.c/.h` | recall selection, extraction, provenance, write-back |
-| `floor.c/.h` | turn-taking, barge-in (text/control side), arbitration, chatter budget |
+| `memory.c/.h` | **local** history store: recall selection, extraction, provenance, local `requestid` duplicate protection |
+| `floor.c/.h` | turn-taking, barge-in (text/control side), between-process arbitration via Axon speaking-state packages, chatter budget |
 | `schedule.c/.h` | resident routines, sleep tiers, events |
 | `movement.c/.h` | clone movement intent, map geometry use, room awareness |
 | `metering.c/.h` | LLM usage units, requestid, outbox persistence |
@@ -1074,15 +1179,19 @@ tighten, never loosen.
 - **Boundaries.** Sexual/romantic use of a deceased person's clone
   is refused by design; world rules cannot enable it. Children:
   `minage` rules, guardian presence in family worlds, never
-  initiate a private conversation with a child, shorter memory
-  retention, no resident clones of children in public worlds.
+  initiate a private conversation with a child, no resident
+  clones of children in public worlds. (Children policy as a
+  whole is still open — consolidated items 34–44.)
 - **Consent.** Granular and recorded in the API (body/face, voice,
   stories, residence, visitors, clone-to-clone social life, memory
   of visits, `consentcloud`, `consentrecording`, end-of-life
   instructions). Stewards can only narrow consent, never widen it
   beyond recorded wishes; a living person is never outvoted by
-  their clone. Pause is one tap and emotionally easy; delete
-  removes memories/transcripts and avatar files at Womb, revokes
+  their clone. (Memory of visits is **not** a consent switch:
+  the clone remembers, §11.2 — consent governs creation, access
+  and cloud use, not whether the clone has a memory.) Pause is
+  one tap and emotionally easy; delete removes the clone's local
+  history in Brains and avatar files at Womb, revokes
   `userid`, removes membership (ledger rows survive, content-free);
   voice files/samples are Axon/provider-side holdings and their
   deletion follows the Axon/API designs. Recorded hard expiry is
@@ -1094,8 +1203,9 @@ tighten, never loosen.
 ## 15. Build steps and MVP
 
 Build order in the ecosystem: Yvonta API → Axon (voice + shared
-speech layer) → **Brains** → Womb → Aura; Birth parallel, Afterlife
-last. Each step Dirk-approved, system working after every step, mock
+speech layer) → **Brains** → Womb → Aura; Afterlife last. (Birth
+is not a parallel track: it is incorporated into Aura as a UI
+made in C — decided 2026-12-14, §16.) Each step Dirk-approved, system working after every step, mock
 LLM providers while Cortex is offline, mock Axon speech (mock Axon
 delivers canned text and accepts canned text) and mock API for
 to-build endpoints.
@@ -1105,23 +1215,25 @@ to-build endpoints.
    text in, state packages. Proves clone-as-participant in the
    text path. A scripted fake brain also proves the Axon path
    before real Brains.
-2. **LLM pipeline.** Cortex (Ollama) + Grok LLM clients, keys in
-   Brains, Cortex-primary/backup-by-load + consent + stickiness,
+2. **LLM pipeline.** Cortex (Ollama) LLM client, keys in
+   Brains, Cortex as the route + consent gate + stickiness
+   (Grok client only for testing / GPU-less deployments),
    sentence-by-sentence text streaming to Axon, barge-in abort on
    Axon's interruption signal, latency instrumentation at the §8
    boundaries. Legacy PHP LLM retires as this lands; Santa becomes
    clone record + brain, not a server mode. (No speech step here —
    Axon's STT/TTS is an Axon build step, tested with a fake brain.)
-3. **Clone data, memory, metering.** Persona/memory fetch (voice
-   fields as metadata only), prompt assembly, transcript write-back,
-   extraction/recall, `balance` checks, idempotent **LLM-only**
+3. **Clone data, memory, metering.** Clone-record fetch (voice
+   fields as metadata only), prompt assembly from Brains' **local**
+   history, local extraction/recall with `requestid` duplicate
+   protection, `balance` checks, idempotent **LLM-only**
    usage reports, insufficient-credits wind-down.
 4. **Arbitration and autonomy.** Floor control, autonomy from
    world rules, clone-to-clone bounded text exchanges and budgets,
    group conversation, recording indicator.
 5. **Resident clones and scaling.** Schedules/sleep tiers,
-   multi-machine same reality, placement, reconnect/restart
-   recovery, LLM spill thresholds, load tests.
+   multi-machine same reality (many processes, one clone each),
+   placement, reconnect/restart recovery, load tests.
 
 **MVP vertical slice** (one clone, one world or private reality,
 one human): answer under ~1 s measured at the §8 boundaries
@@ -1129,19 +1241,22 @@ one human): answer under ~1 s measured at the §8 boundaries
 that sentence); barge-in aborts Brains' generation cleanly when
 Axon signals interruption; LLM usage retry debits once and no
 STT/TTS usage is reported by Brains; balance stops spend at zero
-with the graceful line; transcript plus at least one extracted
-memory recalled next session; LLM cloud spill never happens for an
-`ownhardwareonly` clone; text-only conversation works with Axon
-speech down; two humans talk with Brains stopped at zero credits;
+with the graceful line; local history plus at least one extracted
+memory recalled next session from Brains' own store; cloud LLM
+use never happens for an `ownhardwareonly` clone; text-only
+conversation works with Axon speech down; two humans talk with
+Brains stopped at zero credits;
 Axon and Brains restart recovery. Out of MVP: multi-machine
-placement, clone-to-clone chatter (or on, small budget, living
-room only — **[DECISION 9]**), resident autonomy beyond
-responsive/social, UDP voice, position persistence, real payments,
-outside maintainers.
+placement, resident autonomy beyond
+responsive/social, position persistence, real payments,
+outside maintainers. (UDP voice is not an MVP question at
+all: excluded entirely — WebSocket only, decided 2026-12-14.) (Clone-to-clone chatter is decided ON with a
+small hourly budget, living room only, but need not be in the
+first slice.)
 
 Testing: mock LLM providers and mock Axon (text in/out, partials,
 interruption signal) and mock API (clone fetch, `balance`,
-metering, refusal, insufficient credits, no-consent never spills);
+metering, refusal, insufficient credits, no-consent never uses the cloud);
 scripted fake human (typed or mock-STT text) + real brain against
 real Axon; two-brain arbitration (one floor); private-stays-private
 provenance tests; latency instrumentation against the ~1 s target;
@@ -1151,88 +1266,116 @@ golden conversations as behaviour checks.
 
 ## 16. Decisions for Dirk
 
-Proposals in brackets. Nothing here blocks reading the design;
-items 1–9 block the first build steps. Speech questions that the
-2026-12-14 amendment settled (who runs STT/TTS, whether Brains
-handles PCM, where voice mapping lives) are **removed** — they are
-no longer decisions. The speech-related items that remain open are
-only those where Brains is genuinely affected.
+Updated 2026-12-14: Dirk answered the consolidated decisions
+(items 1–33 and 45–48 in `yvonta-decisions-all.md`). The Brains
+items are **decided/closed** below with the decided wording.
+Items in the consolidated 34–44 range remain **open** — they are
+listed at the end, undecided, and nothing here closes them.
 
-1. **Language** [C11 in your style, reusing moved Axon LLM modules;
-   behaviour data-driven via config/JSON] vs Python next to Cortex.
-2. **Clones per process** [many, bounded tens, per-brain isolation]
-   and the talking-clone (thinking-clone) bound per GPU machine —
-   measure, then set.
-3. **Autonomy default** [`responsive` generally, `social` in
-   family-home shared rooms, `silent` at night].
-4. **LLM cloud consent default** [`ownhardwareonly`, cloud opt-in;
-   missing consent treated as own-hardware-only].
-5. **Insufficient-credits behaviour** [finish turn, one graceful
-   line as text, present-but-quiet or rest; who chooses:
-   maintainer/world policy].
-6. **Memory defaults** [transcript retention 90 days, quiet-room
-   transcripts off, world-memory decay; "don't remember this
-   visit" always available].
-7. **Credential provisioning** [maintainer/world-operator authority
-   via API; manual config only for MVP] and `userid` expiry /
-   who may revoke / short-lived session-token exchange in v1 or
-   later.
-8. **Placement and join** [shard by world; API join call settles
-   persona/world, hello stays identity-only; duplicate hello
-   refused; machine-off = clones away, no adoption in v1].
-9. **Arbitration** [in-process v1, one machine per reality's
-   residents; clone-to-clone on with small budget or off until
-   arbitration proven; cross-machine channel later, inside Brains
-   never Axon].
-10. **LLM spill thresholds** [config, tuned by latency/load
-    measurement; session stickiness always].
-11. **Protocol details with Axon/Aura/EgoLink** [type 7+ numbers/JSON
-    shapes, recording-indicator shape, participant context/flags
-    shape (§7.2)] — plus the three speech-adjacent items Brains is
-    affected by:
-    - **Partial STT delivery to Brains:** does Axon stream partial
-      transcripts to brains (and may Brains pre-assemble/decide on
-      them), or final text only in v1?
-    - **Interruption detail:** exactly how Axon signals barge-in to
-      Brains with the existing types (type 1 incoming text +
-      endstream/control), and what "actually delivered" marker, if
-      any, Axon returns so Brains truncates history/metering
-      exactly.
-    - **When Axon starts TTS for a mixed audience:** if humans and
-      clones share a hearing set, does Brains need any awareness of
-      when Axon starts TTS (e.g. for speaking-state timing), or is
-      text delivery to Axon always enough?
-    - **Voice cache retention, if Brains is affected:** does Axon's
-      TTS voice cache hold anything Brains must supply, refresh or
-      delete (beyond the clone-row `voiceid`/`voicesampleref`
-      metadata), e.g. on clone delete/pause?
-12. **Consent freshness** [TTL refresh of clone row/consent;
-    revocation effective next refresh or refused hello].
-13. **Mid-session revocation channel** [v1 brain shutdown +
-    refusal at next hello; push-to-Axon drop stronger, later].
-14. **Brains-facing API auth** [Api-Token + clone `userid` on
-    every call] and canonical API host; user-resolve method shape
-    and exact returns.
-15. **Write-back idempotency** [client `requestid` on memory/
-    transcript appends; conversation id field; outbox queue
-    limits during API outage].
-16. **Metering pricing** [API prices units; `units` semantics per
-    stage with the price table — `llm` from Brains, `stt`/`tts`
-    from Axon; credit unit, cloud vs Cortex price, late-report
-    window, negative balance, hosting charge; aborted-turn LLM
-    metering rule (§6.2/§11.3)].
-17. **Trust model** [trusted Brains machines only until signed
-    reports/spot checks designed; required before outside
-    maintainers run Brains].
-18. **Schedule/consent storage** [`schedule` and `consent` JSON on
-    clone row + world defaults; events in `worlds.rules` v1] —
-    schema additions to confirm with the data model.
-19. **Wake/sleep numbers** [idle timeout to dozing/sleeping,
-    world timezone vs always-daytime, steward-pinned daytime].
-20. **Created-after-death and children policy** [strict
-    attestation, pause on family objection, no celebrity clones;
-    deceased-child clones and child-visitor rules] — Afterlife
-    decisions Brains enforces.
+### Decided / closed (2026-12-14)
+
+1. **Language — C.** Pure C11 in Dirk's style, reusing the moved
+   Axon LLM modules; behaviour data-driven via config/JSON.
+2. **Clones per process — ONE.** One clone per Brains process;
+   scaling is many processes. A clone **can** have multiple
+   copies: one copy in each of different worlds or realities.
+   Within one reality, one copy is one participant (duplicate
+   hello in the same reality refused).
+3. **Autonomy default** — `responsive` generally, `social` in
+   family-home shared rooms, `silent` at night.
+4. **LLM cloud consent default** — `ownhardwareonly`; cloud only
+   by explicit opt-in; missing consent treated as
+   own-hardware-only.
+5. **Insufficient-credits behaviour** — finish the turn, one
+   graceful line as text, then present-but-quiet or rest;
+   maintainer/world policy chooses.
+6. **Memory — the clone keeps its own history, locally, and it
+   cannot be turned off.** Brains remembers who it talked to and
+   when and learns from previous conversations, like people. No
+   "don't remember this visit", no 90-day transcript retention,
+   no quiet-room transcript-off memory rule, no memory/transcript
+   write-back to the API (no such endpoints; the API data model
+   drops those tables, 12 → 10). Local `requestid` duplicate
+   protection so a crash/restart never doubles an entry.
+7. **Who may start a brain + credential provisioning** —
+   maintainer/world-operator authority via the API; manual config
+   on Dirk's machine acceptable for the MVP; each clone its own
+   scoped `userid`; no shared service key that can impersonate
+   all clones.
+8. **Placement and join** — API join call returns the Axon
+   endpoint + context; hello stays identity-only. Copies across
+   different realities are allowed (item 2); machine-off = its
+   clones are away, no adoption in v1.
+9. **Arbitration** — with one clone per process, arbitration runs
+   **between processes via Axon's speaking-state packages**
+   (packet types 7+, JSON); the resident clones of one reality
+   run on one machine; human barge-in always wins;
+   **clone-to-clone conversation is ON** with a small hourly
+   budget, living room only.
+10. **Provider routing — corrected.** Grok and ElevenLabs are
+    **only for testing, or for a machine deployed without a
+    GPU** — never a load-based backup or spill. Cortex
+    (Whisper/Chatterbox/Ollama on the local GPU machine) is the
+    route; for Brains that means Ollama for the LLM. LLM keys
+    live only in Brains; speech credentials live with Axon's
+    speech conversion.
+11. **Protocol details with Axon/Aura/EgoLink** — control
+    messages use packet types 7+ with JSON payloads, shared by
+    Aura, EgoLink and Brains; audio and movement stay binary.
+    Speech-adjacent items, all decided 2026-12-14:
+    - **Partial STT delivery — yes, partials stream to Brains**
+      while the human is still speaking, so the clone can start
+      thinking sooner; the final transcript confirms the turn.
+    - **When Axon starts TTS for a mixed audience** — at
+      utterance start if a human is in the hearing set then,
+      sentence-by-sentence; a human entering mid-utterance hears
+      from the next sentence; clone-only audience = no synthesis.
+    - **Voice cache retention** — session-only; dropped when the
+      clone leaves or the reality ends.
+    - **Speech module placement** — Axon owns and directs
+      STT/TTS but calls Cortex as the shared speech service.
+    - Still a build detail (not a policy decision): exactly how
+      Axon's interruption signal truncates a Brains turn, to be
+      fixed when the type 7+ shapes are written down.
+12. **Consent freshness** — TTL refresh of clone row/consent;
+    revocation effective at next refresh or refused hello.
+13. **Mid-session revocation** — Brains notices at its next API
+    check and stops the clone neatly; refused at next hello;
+    direct push-drop via Axon later.
+14. **Brains-facing API auth and host** — Api-Token + clone
+    `userid` on Brains-facing calls; canonical API host
+    **`https://yvonta.net`**. User resolve is a separate API
+    method: Axon asks whether the participant in the hello has
+    permission and the API returns a `sessionid` valid for that
+    one Axon connection; Axon gets no persona, memories or
+    balance. Brains fetches clone records (persona/voice/avatar/
+    consent) via its own API access; it receives no memories from
+    the API — they are its own (item 6).
+15. **Write-back idempotency — reframed.** No memory write-back
+    exists (item 6); only local duplicate protection
+    (`requestid`) in Brains against crash/restart doubles, and
+    `requestid` idempotency on usage reports.
+16. **Metering and credits** — Brains reports LLM usage, Axon
+    reports speech usage, each with `requestid` idempotency;
+    24-hour late-report window; balance never negative; the
+    maintainer pays. Payment/pricing decided: Mollie first
+    (iDEAL), 1 credit = €0.01, packs, no expiry, free sandbox
+    test credits; family subscription first (Yvonta as
+    maintainer), developer credits later.
+17. **Trust model** — trusted Brains machines only in v1.
+18. **Schedule/consent storage** — `consent` JSON + `schedule`
+    JSON on the clone row, events/reports in `worlds.rules` /
+    `log`; no extra tables (the model is 10 tables after item 6).
+
+### Still open (consolidated items 34–44 range — not decided)
+
+19. **Wake/sleep numbers** — idle timeout to dozing/sleeping,
+    world timezone vs always-daytime, steward-pinned daytime.
+    (Consolidated item 37.)
+20. **Created-after-death and children policy** — attestation,
+    family objection, deceased-child clones and child-visitor
+    rules. Brains enforces whatever is decided; nothing is
+    decided yet. (Consolidated items 35–36.)
 
 ---
 
@@ -1250,16 +1393,17 @@ links libwebsockets/libcurl/cJSON. Legacy PHP `llm.php`/`tts.php`/
 STT/voice-cloning shapes are client-proven and retiring.
 
 **Designed (companion documents, not built):** everything else in
-this document — user resolve, clone-row fetch, memory/transcript
-endpoints, usage reports, rooms/spatial hearing sets, movement
+this document — user resolve, clone-row fetch, usage reports,
+rooms/spatial hearing sets, movement
 intent/state structs, type 6 bye, type 7+ control packages,
 **Axon's shared STT/TTS speech layer and its text delivery to
 Brains (2026-12-14)**, autonomy levels, sleep tiers, credits flow,
-data model (12 tables, lowercase names).
+data model (10 tables after the 2026-12-14 removal of the
+memory/transcript tables, lowercase names). There are no
+memory/transcript endpoints by design: Brains' history is local.
 
-**Inferred:** Brains module list and threading shape; LLM spill
-threshold approach; arbitration in-process v1; schedule execution
-detail. All marked as proposals where they appear.
+**Inferred:** Brains module list and threading shape; schedule
+execution detail. All marked as proposals where they appear.
 
 ## Appendix B. Names to reuse exactly
 
@@ -1271,8 +1415,10 @@ possible Axon speech provider — not as Brains modules.) Concepts:
 `maintainer`/`clone`/`user`, participant, world, reality, map,
 room, hearing set, nearby set, resident clone, `cloneautonomy`
 (`silent`/`responsive`/`social`/`resident`), credits,
-`balancecredits`, `creditledger`, `usagereports`, `memories`,
-`transcripts`, `worldmembers`, `mapversions`. Fields: `apikey`,
+`balancecredits`, `creditledger`, `usagereports`,
+`worldmembers`, `mapversions`. (No `memories`/`transcripts`
+tables or concepts on the API side since 2026-12-14: history and
+memories are Brains-local.) Fields: `apikey`,
 `userid` (login token), `Api-Token`, `sessionid`, `userhash`,
 `apitokenid`, `ownerid`, `cloneid`, `worldid`, `roletext`,
 `personavars`, `invars`, `voiceid`, `voicesampleref`,

@@ -1,4 +1,11 @@
-# Yvonta — all open decisions in one place
+# Yvonta — all decisions in one place
+
+> **Revision 2026-12-14 (decision round — Dirk).** Dirk answered
+> the consolidated questions one by one in chat on 2026-12-14.
+> Items **1–33 and 45–48 are decided** and recorded below with
+> his wording; the design documents have been swept to match.
+> Items **34–44 remain open**, deliberately deferred by Dirk to
+> another time; they block nothing in the first build steps.
 
 > **Revision 2026-12-14 (speech amendment — Dirk).** Decided, not
 > open: only human users need audio; clones have enough with text.
@@ -33,35 +40,52 @@ only, clones exchange text; one `users` table
 movement authority in Axon, rooms are hard audio boundaries;
 Dirk's C style rules. See `axon-decisions.md` for the full list.
 
-Nothing here starts building. Answer in any order, by voice is fine.
+Nothing here starts building. Items 1–33 and 45–48 were answered
+on 2026-12-14; items 34–44 are still open for a later round.
 
 ## Blocks the Yvonta API build (first)
 
 1. **Canonical API host** — `yvonta.net` vs `yvonta.com`, and the
    endpoint URLs EgoLink does not reveal. [eco 1, brains 14]
-   Dirk:
+   Dirk: **Decided 2026-12-14:** the API host is
+   `https://yvonta.net`, pointing to a VPS. There is an HTTP
+   redirect on port 80, but that is only to redirect website
+   visitors.
 2. **User resolve shape** — new method or extend `presona`; exactly
    what it returns for user vs clone. Proposal: returns
    id/type/name/world plus reality, spawn and speak/move
    permissions; for a clone also `voiceid`/`voicesampleref` +
    `consentcloud` so Axon can TTS in its voice (2026-12-14); no
    persona, no memories, no balance. [eco 2, brains 14, axon 3]
-   Dirk:
+   Dirk: **Decided 2026-12-14:** yes. Axon makes an API request
+   asking whether this user has permission, and the API gives a
+   `sessionid` back to Axon.
 3. **`userid` token rules** — expiry length, who may revoke,
    short-lived session-token exchange in v1 or later, multiple app
    identities per `users` row later (v1: one). [eco 3, brains 7,
    axon 3]
-   Dirk:
+   Dirk: **Decided 2026-12-14:** the `sessionid` the API returns
+   is valid for that one Axon connection only. (Proposal as put:
+   `userid` itself is long-lived and revocable by owner/maintainer,
+   stored hashed; one `userid` per `users` row in v1.)
 4. **Maintainer signup** — self-service or manual; Api-Token per
    app (proposal) or per maintainer; session lifetime. [eco 4]
-   Dirk:
+   Dirk: **Decided 2026-12-14:** "prima" — proposal stands: manual
+   or approved signup in v1 (self-service later), one Api-Token
+   per app, account login session 30 days.
 5. **How the server knows the user** on JSON-RPC calls after login
    today: cookie, token binding, or not yet user-scoped. [eco 5]
-   Dirk:
+   Dirk: **Decided 2026-12-14:** "cookie is prima" — the login
+   `sessionid` travels as a cookie, alongside the `Api-Token`
+   header identifying the app.
 6. **Schema additions** — `consent` JSON + `schedule` JSON on clone
    rows, events/reports in `worlds.rules`/`log` for v1.
    [afterlife 18, brains 18]
-   Dirk:
+   Dirk: **Decided 2026-12-14:** yes — JSON fields on the clone
+   row and in `worlds.rules`/`log`, no extra tables. (Table
+   count note: item 18 later removed the `memories` and
+   `transcripts` tables — history lives in Brains — so the
+   model is **10 tables**, not 12.)
 
 ## Blocks the first Axon step
 
@@ -69,41 +93,54 @@ Nothing here starts building. Answer in any order, by voice is fine.
    20 m hearing, speed caps, `gain = clamp(1/(1+d),0,1)` tuned by
    ear; presence across rooms see-but-not-hear; position
    persistence. [axon 1+7, eco 17]
-   Dirk:
+   Dirk: **Decided 2026-12-14:** yes — the proposal stands as the
+   starting values, tunable later by ear and measurement.
 8. **Brace style for new files** — proposal: braces on own line,
    match the file when editing existing code. [axon 2]
-   Dirk:
+   Dirk: **Decided 2026-12-14:** A — opening brace on its own line
+   for new files; match the file when editing existing code.
 9. **Control payloads types 7+** — welcome/error/presence/
    speaking-state/recording-indicator JSON shapes, agreed with
    Aura, EgoLink and Brains. [axon 4, eco 20, aura 10, brains 11]
-   Dirk:
+   Dirk: **Decided 2026-12-14:** yes — control messages use new
+   packet types from 7 with JSON payloads, shared by Aura,
+   EgoLink and Brains; audio and movement stay binary.
 10. **Voice transport** — proposal: WebSocket/TCP v1, PCM chunks
     20–40 ms, separate stream per speaker (nearest 4 audible),
     jitter buffer 60–120 ms, UDP only if measurements demand it.
     Human PCM only; clones/Brains exchange text (2026-12-14).
     [axon 5+6, eco 18, brains 11]
-    Dirk:
+    Dirk: **Decided 2026-12-14:** WebSockets — UDP is not
+    compatible with the web, which is exactly why Dirk chose
+    WebSockets. No UDP path.
 
 ## Blocks the Axon speech-conversion step (added 2026-12-14)
 
 45. **Speech module placement** — inside the Axon process, or Axon
     calling a shared Cortex speech service (Whisper/Chatterbox)?
     Axon owns STT/TTS either way. [axon S1]
-    Dirk:
+    Dirk: **Decided 2026-12-14:** B — Axon owns and directs
+    STT/TTS, but calls Cortex as the shared speech service for
+    the heavy Whisper/Chatterbox work.
 46. **When TTS starts** for a mixed clone/human audience — proposal:
     at utterance start if a human is in the hearing set then,
     sentence-by-sentence; human entering mid-utterance hears from
     the next sentence; clone-only audience = no synthesis.
     [axon S2]
-    Dirk:
+    Dirk: **Decided 2026-12-14:** yes — proposal stands.
 47. **Partial STT delivery** — proposal: final transcripts only to
     Brains in v1; partials stay in Axon for listening state/barge-in.
     [axon S3]
-    Dirk:
+    Dirk: **Decided 2026-12-14:** yes, the other way — Brains
+    does receive partial transcripts while the human is still
+    speaking, so a clone can start thinking sooner; the final
+    transcript confirms the turn.
 48. **Voice cache retention** — proposal: voice sample/model cached
     only for the reality session, dropped at leave/reality end;
     persistent per-clone cache needs a separate yes. [axon S4]
-    Dirk:
+    Dirk: **Decided 2026-12-14:** "alleen tijdens de sessie" —
+    session-only cache, dropped when the clone leaves or the
+    reality ends.
 
 ## Blocks the first Brains step
 
@@ -111,53 +148,72 @@ Nothing here starts building. Answer in any order, by voice is fine.
     reusing the AI modules moving out of Axon, behaviour
     data-driven via config/JSON; alternative Python next to Cortex.
     [brains 1, eco 9]
-    Dirk:
+    Dirk: **Decided 2026-12-14:** C.
 12. **Clones per process / placement** — proposal: many brains per
     process (bounded tens, per-brain isolation), shard by world,
     machine-off means clones honestly away, no adoption in v1,
     duplicate hello refused. [brains 2+8, eco 9, axon 10]
-    Dirk:
+    Dirk: **Decided 2026-12-14, proposal corrected:** only **1
+    clone per process**. And a clone **can** have multiple copies
+    — one in each of different worlds or realities.
 13. **Who may start a brain + credential provisioning** — proposal:
     maintainer/world-operator authority via API, manual config for
     MVP, each clone its own scoped `userid`, no shared service key.
     [eco 10, brains 7, axon 11]
-    Dirk:
+    Dirk: **Decided 2026-12-14:** yes — proposal stands.
 14. **Provider keys + spill** — LLM keys live only in Brains;
     speech provider credentials (if cloud STT/TTS is used) live
     with Axon's speech conversion (2026-12-14). Cortex primary,
     Grok backup by local load, session stickiness,
     thresholds tuned by measurement.
     [axon 13, brains 10]
-    Dirk:
+    Dirk: **Decided 2026-12-14, corrected same day:** keys as
+    proposed, but Grok and ElevenLabs are **not** a load-based
+    backup. They are used only as a test, or when a machine
+    without a GPU is deployed. Cortex on the GPU machine is the
+    route; no automatic spill under load.
 15. **Cloud consent default** — proposal: `ownhardwareonly`, cloud
     opt-in, missing consent treated as own-hardware-only; consent
     refreshed on a TTL, revocation effective at next refresh or
     refused hello. [eco 13, brains 4+12, afterlife 5]
-    Dirk:
+    Dirk: **Decided 2026-12-14:** yes — `ownhardwareonly` is the
+    default; cloud only by explicit opt-in (relevant for test or
+    GPU-less deployments, per item 14).
 16. **Speaking arbitration** — proposal: in-process v1, one machine
     per reality's residents, human barge-in always wins,
     clone-to-clone (text-only since 2026-12-14, LLM budget only)
     on with a small hourly budget (living room only) or off until
     arbitration is proven.
     [eco 11, brains 9, afterlife 7, axon 12]
-    Dirk:
+    Dirk: **Decided 2026-12-14:** "prima zo" — with one clone per
+    process (item 12), arbitration runs via Axon's speaking-state
+    packages between the reality's clone processes on one machine;
+    human barge-in always wins; clone-to-clone on with a small
+    hourly budget, living room only.
 17. **Autonomy default** — proposal: `responsive` generally,
     `social` in family-home shared rooms, `silent` at night.
     [eco 11, brains 3, afterlife 6, axon 16]
-    Dirk:
+    Dirk: **Decided 2026-12-14:** yes — "yes, nice".
 18. **Memory + transcript defaults** — proposal: transcript
     retention 90 days, quiet-room transcripts off, world-memory
     decay, "don't remember this visit" always available; who may
     read a clone's memories of a user, deletion rights.
     [eco 12, brains 6, afterlife 8+9]
-    Dirk:
+    Dirk: **Decided 2026-12-14, proposal rejected:** it works
+    differently. The clone — Brains — keeps its own history
+    itself, remembers who it talked to and when, and learns from
+    previous conversations. That **cannot be turned off**; it
+    cannot be with people either.
 19. **Write-back idempotency** — proposal: client `requestid` on
     memory/transcript appends, conversation id field, outbox
     limits during API outage. [brains 15]
-    Dirk:
+    Dirk: **Decided 2026-12-14:** yes, as reframed after item 18 —
+    no memory write-back to the API (Brains keeps history
+    locally); only local duplicate protection (`requestid`) in
+    Brains against crash/restart doubles.
 20. **Mid-session revocation** — proposal: v1 brain shutdown +
     refusal at next hello; push-to-Axon drop later. [brains 13]
-    Dirk:
+    Dirk: **Decided 2026-12-14:** yes — proposal stands.
 
 ## Blocks charging money (credits)
 
@@ -166,56 +222,73 @@ Nothing here starts building. Answer in any order, by voice is fine.
     price same or higher; family subscription first with Yvonta as
     maintainer, developer credits later (Afterlife proposal).
     [eco 6, brains 16, afterlife 11]
-    Dirk:
+    Dirk: **Decided 2026-12-14:** "juist" — proposal stands:
+    Mollie first (iDEAL), 1 credit = €0,01, packs, no expiry,
+    free sandbox test credits, family subscription first,
+    developer credits later.
 22. **Usage-report rules** — schema, late-report window,
     negative-balance handling (or reservation/hold), trust model
     if outsiders run Brains (proposal: trusted machines only until
     signed reports exist). Two reporters since 2026-12-14: Brains
     reports LLM, Axon reports speech (STT/TTS); maintainer pays
     both, no stage counted twice. [eco 7, brains 16+17, axon 14]
-    Dirk:
+    Dirk: **Decided 2026-12-14:** yes — `requestid` idempotency,
+    24-hour late window, no negative balance, trusted machines
+    only in v1.
 23. **Insufficient credits** — proposal: finish the turn, one
     pre-rendered line, then present-but-quiet or rest; never a
     sales line to visitors; maintainer/world policy chooses.
     [eco 8, brains 5, afterlife 14, axon 15]
-    Dirk:
+    Dirk: **Decided 2026-12-14:** yes — proposal stands.
 
 ## Blocks Womb / Birth product choices
 
 24. **Avatar file authorization** — signed URLs vs
     public-but-unguessable; Womb behind a PHP proxy or direct;
     photo retention at Womb; avatar generation pricing. [eco 21]
-    Dirk:
+    Dirk: **Decided 2026-12-14:** yes — signed URLs, Womb serves
+    directly, uploaded photo not retained after generation
+    (unless the user chooses to keep it), generation included in
+    v1.
 25. **Birth scope** — stays a Womb test client, or grows accounts +
     saving the avatar reference to the API. [eco 22]
-    Dirk:
+    Dirk: **Decided 2026-12-14:** neither — Birth will be
+    incorporated into Aura as a UI made in C. The separate
+    JavaScript web app does not grow; its character-creator
+    function becomes part of Aura.
 
 ## Blocks Aura steps
 
 26. **Join mechanism** — proposal: API join call returning Axon
     endpoint + context. [aura 1, brains 8]
-    Dirk:
+    Dirk: **Decided 2026-12-14:** yes — proposal stands.
 27. **`userid` issuance + pairing** — proposal: login-then-issue
     first, pairing code/QR second, registration website-only v1.
     [aura 2]
-    Dirk:
+    Dirk: **Decided 2026-12-14:** "eerst simpel" — login-then-issue
+    first; pairing code/QR later.
 28. **Lip-sync source** — proposal: audio-derived in Aura for all
     speakers v1 (for clones, from Axon's TTS audio), clone-text
     viseme metadata optional later.
     [aura 3, brains 11]
-    Dirk:
+    Dirk: **Decided 2026-12-14:** yes — proposal stands.
 29. **Talk defaults** — proposal: push-to-talk Linux, VAD Android,
     both switchable; echo via headphones prompt + ducking +
     half-duplex fallback before any AEC library. [aura 4+5]
-    Dirk:
+    Dirk: **Decided 2026-12-14:** yes — and AEC is interesting
+    and **necessary**, not an optional later extra.
 30. **Absent clone + home screen** — proposal: not rendered
     one-to-one ("away" screen), not spawned in worlds; People +
     Places on one screen. [aura 6+7]
-    Dirk:
+    Dirk: **Decided 2026-12-14:** "dan is hij er gewoon niet" —
+    an absent clone is simply not there; no stand-in.
 31. **Avatar carrier in worlds** — proposal: Axon control package
     relays the avatar reference; shell vs Womb body recorded on
     the clone record with local override. [aura 8+9]
-    Dirk:
+    Dirk: **Decided 2026-12-14:** avatar reference via Axon
+    control package as proposed — and a participant with **no
+    body appears as a ghost** ("spook"), Dirk's choice over an
+    angel or a standard shell puppet.
 32. **Aura details** — proposals: fixed speaker sub-header + UTF-8
     chat; send exact frame length, accept padded; Android mute +
     keep socket short-term then bye; libsecret else `0600` file,
@@ -223,10 +296,18 @@ Nothing here starts building. Answer in any order, by voice is fine.
     third-person camera v1; credits display-only, no purchase v1;
     one-time consent notice entering a remembering-clone world.
     [aura 11–18]
-    Dirk:
+    Dirk: **Decided 2026-12-14:** the rest is ok, **except**:
+    showing credits in Aura is dropped — not needed. The last
+    item (notice when entering a remembering-clone world) he did
+    not understand; re-asked in plain words.
+    Dirk: **Decided 2026-12-14 (follow-up):** yes, the notice
+    stays — one short message that the clones here remember
+    conversations, like people do.
 33. **Aura cleanup** — `lcusrelay` role; keep state-module names
     incl. `statetycho` (proposal) vs rename. [aura 19+20]
-    Dirk:
+    Dirk: **Decided 2026-12-14:** `lcusrelay` **goes out** — it
+    was needed for a demo that has already happened. And
+    `statetycho` must be renamed to **`stateclone`**.
 
 ## Blocks Afterlife / policy (decide before outside families)
 

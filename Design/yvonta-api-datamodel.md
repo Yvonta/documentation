@@ -6,6 +6,32 @@
 **Companion documents:** `yvonta-api-design.md` (API scope and behaviour),
 `axon-design.md` (Axon voice server, Brains AI)
 
+> **Revision 2026-12-14 (decisions applied — Dirk).** The
+> `memories` and `transcripts` tables are **removed**: a clone's
+> history lives in **Brains, locally** — the clone/Brains keeps
+> its own history itself, remembers who it talked to and when,
+> and learns from previous conversations, and that **cannot be
+> turned off** (like people). There is no API memory storage, no
+> transcript storage, no "don't remember this visit" option and
+> no transcript retention period. The model is now **10 tables**
+> (was 12). Also decided today and applied below: the account
+> login session lasts **30 days**, and the login `sessionid`
+> travels as a cookie alongside the `Api-Token` header (valid
+> only when both match the same maintainer/app scope); the
+> `userid` token is long-lived, revocable by owner/maintainer,
+> stored only as a hash, **one per `users` row in v1**; user
+> resolve is a separate API method that returns a `sessionid`
+> to Axon valid for that one Axon connection only; consent and
+> schedule are JSON on the clone row (no separate tables);
+> credits — Mollie first (iDEAL), 1 credit = €0.01, packs, no
+> expiry, free sandbox test credits, balance credited only on
+> a verified payment webhook, balance never negative; usage
+> reports are idempotent per `requestid`, accepted up to 24
+> hours late, trusted machines only in v1; cloud consent
+> default `ownhardwareonly`; avatar files served via signed
+> URLs, Womb serves directly, the uploaded photo is not
+> retained after generation unless the user chooses to keep it.
+
 > **Revision 2026-12-13 (userid terminology — Dirk).** The
 > placeholder name for the end user who uses the app is replaced
 > throughout by `userid`: the hello packet is `apikey` +
@@ -24,7 +50,7 @@
 > **one table, `users`**, with a `type`: `maintainer` (developer or app, holds
 > the api key, paying customer based on usage), `clone`, or `user`
 > (the users of the app). Login identity (`userid` token hash)
-> is fields on the same row. **12 tables** now.
+> is fields on the same row. **12 tables** then — **10** after the 2026-12-14 removal of `memories`/`transcripts` (top note).
 >
 > **Revision 2026-12-13 (simplified — Dirk).** The first version was
 > too complicated. That version kept it simple: **14 tables**
@@ -37,8 +63,9 @@
 > Scope, per Dirk (2026-12-13): the Yvonta API is **user stuff and
 > sessions only — no AI, no remote storage**. This model holds
 > maintainers, users and clones in one `users` table, Api-Tokens,
-> `userid` login tokens, sessions, memories, transcripts,
-> worlds/maps, and credits. No provider
+> `userid` login tokens, sessions,
+> worlds/maps, and credits. (Clone history/memories are **not**
+> here — they live in Brains, 2026-12-14.) No provider
 > keys, no GLB blobs, no generic key/value store. Brains does all
 > AI; Axon does voice; Womb/file service serves avatar files.
 
@@ -71,15 +98,13 @@
    one index per foreign key that is actually queried. Add more
    only when a slow query proves the need.
 
-## 2. Tables (12)
+## 2. Tables (10)
 
 ```
 users (type: maintainer / clone / user)
   │  ├──< sessions            (maintainer + user login)
   │  ├──< apitokens           (maintainer only; api keys)
   │  ├──< users (ownerid)     (clones owned by maintainer/user)
-  │  ├──< memories            (cloneid = users.id, type clone)
-  │  ├──< transcripts         (cloneid = users.id, type clone)
   │  ├──< worlds (ownerid) ──< worldmembers (userid, any type)
   │  │        └──< mapversions (geometry JSON)
   │  ├──< creditledger        (userid = maintainer, the payer)
@@ -95,14 +120,12 @@ log (failed logins + audit)
 | `users` | maintainers, app users and clones in one table (`type`); login, balance, clone persona/avatar/voice/consent and login identity are fields on the row |
 | `sessions` | login sessions (sessionid hash), maintainer/user only |
 | `apitokens` | api keys of a maintainer, app name on the token |
-| `memories` | what a clone remembers |
-| `transcripts` | what a clone heard, as text |
 | `worlds` | world definition and rules |
 | `worldmembers` | who may enter / edit a world (any user type) |
 | `mapversions` | map geometry JSON, draft and published versions |
 | `creditledger` | append-only credit movements, per maintainer |
 | `purchases` | credit purchases and payment webhooks, per maintainer |
-| `usagereports` | AI usage reported by Brains, idempotent |
+| `usagereports` | usage reported by Brains (LLM) and Axon (STT/TTS), idempotent per `requestid` |
 | `log` | failed logins (lockout) and audit, one table |
 
 The three user types:
@@ -127,8 +150,7 @@ row), steward/consent tables (flags + JSON on the clone row,
 changes in `log`), credit accounts/packs/reservations/prices
 (balance on the maintainer row, packs and prices in config/code,
 plain balance check instead of reserve/settle), payment events
-(webhook payload on `purchases`), conversations (fields on
-`transcripts`), the `maps` table and all extracted map rows (one
+(webhook payload on `purchases`), the `maps` table and all extracted map rows (one
 map per world, geometry JSON in `mapversions` only).
 
 ## 3. Table details
@@ -152,7 +174,7 @@ registers).
 | `gender` | VARCHAR(32) NULL | free text, as sent by client |
 | `birthdate` | DATE NULL | |
 | `ownerid` | BIGINT UNSIGNED NULL FK → users | clone only: the maintainer or user who owns the clone |
-| `balancecredits` | BIGINT | maintainer only: cache of ledger sum, the payer; may go negative on a late usage report, that state stays visible. Unused (0) for user/clone |
+| `balancecredits` | BIGINT | maintainer only: cache of ledger sum, the payer; never goes negative (decided 2026-12-14): a debit cannot take it below zero. Unused (0) for user/clone |
 | `status` | ENUM('active','disabled') | disabled = cannot login, enter Axon or spend |
 | `createdat`, `updatedat`, `deletedat` | DATETIME | soft delete |
 
@@ -173,8 +195,8 @@ Brains/Cortex.
 | `avatarurl` | VARCHAR(512) NULL | body GLB at Womb/file service |
 | `wearables` | JSON NULL | selected hair/clothing/shoes/glasses names |
 | `consentcloud` | ENUM('allow','ownhardwareonly') | enforced by Brains routing |
-| `consentrecording` | TINYINT(1) | may brains transcribe/remember talks with it |
 | `stewards` | JSON NULL | who else may talk/embody/edit: `[{"userid":1,"permission":"edit"}]` |
+| `schedule` | JSON NULL | when the clone is present/awake in its world; JSON on the row, no separate table (decided 2026-12-14) |
 | `resident` | TINYINT(1) | lives in a world around the clock |
 | `worldid` | BIGINT UNSIGNED NULL FK → worlds | home/default world (clone, and user default entry) |
 
@@ -192,7 +214,7 @@ foreign-key columns elsewhere in this model. The token is
 valid **only together with its issuing Api-Token** — user
 resolve always scopes by token first. Rotate = write a new
 `userhash` on the row (the old one stops working at once);
-revoke = set `userrevokedat`.
+revoke = set `userrevokedat`. Decided 2026-12-14: the token is **long-lived**, revocable by the owner/maintainer, and there is **one per `users` row in v1** (multiple app identities per row is a later possibility only).
 
 | Field | Type | Notes |
 |---|---|---|
@@ -204,10 +226,10 @@ revoke = set `userrevokedat`.
 
 Unique key `(apitokenid, userhash)` — the hello resolve
 key. Index `(type, ownerid)` for "clones of this owner".
-**One login identity per row in v1**, keep it simple: a user
-who later needs identities in several apps (several tokens)
-needs either several rows or a separate participant table again
-**[DECISION]**.
+**One login identity per row in v1** (decided 2026-12-14),
+keep it simple: a user who later needs identities in several
+apps (several tokens) needs either several rows or a separate
+participant table again — a later possibility only.
 
 Type rules are checked in the app, with simple MariaDB `CHECK`s
 where they fit (see SQL): maintainer/user have email +
@@ -215,12 +237,16 @@ passwordhash, clone has neither and must have `ownerid`;
 `userhash` and `apitokenid` are both NULL or both set;
 only a maintainer row may hold api tokens, buy credits or be
 debited; only a clone row may be `cloneid` in
-memories/transcripts/usage. Clone name unique per owner among
+`usagereports`/`creditledger`. Clone name unique per owner among
 non-deleted clones: app-enforced in a transaction (MariaDB has
 no partial unique index). Consent changes are written to `log`,
 so the history of a flag survives without a consent table.
-**[DECISION]** cloud consent default: opt-in or opt-out.
-**[DECISION]** avatar URLs signed or public-but-unguessable.
+**Decided 2026-12-14:** cloud consent default is
+`ownhardwareonly` — cloud use only by explicit opt-in, missing
+consent means no cloud. **Decided 2026-12-14:** avatar files
+are served via **signed URLs**; Womb serves directly (no PHP
+proxy); the uploaded photo is not retained after generation
+unless the user chooses to keep it.
 **[DECISION]** admin access: no admin type in v1 — Dirk's own
 maintainer row plus direct DB access, or an `admin` flag later.
 
@@ -232,8 +258,11 @@ are for maintainer and user rows only (a clone has no password
 and never logs in this way).
 
 `id`, `userid` FK → users, `sessionhash` BINARY(32) UNIQUE,
-`expiresat`, `revokedat` NULL, `createdat`. **[DECISION]**
-session lifetime.
+`expiresat`, `revokedat` NULL, `createdat`. **Decided
+2026-12-14:** the account login session lasts **30 days**; the
+login `sessionid` travels as a **cookie**, alongside the
+`Api-Token` header identifying the app, and a call is valid
+only when both match the same maintainer/app scope.
 
 ### 3.3 `apitokens`
 
@@ -254,28 +283,7 @@ tokens.
 | `expiresat`, `revokedat`, `lastusedat` | DATETIME NULL | |
 | `createdat` | DATETIME | |
 
-### 3.4 `memories` and `transcripts`
-
-`memories`: what a clone remembers, extracted by Brains.
-`id`, `cloneid` FK → users (type clone), `aboutuserid` NULL FK → users (whose data this is,
-for export/delete), `kind` ENUM('fact','event','preference',
-'relationship','summary'), `text` TEXT, `importance` TINYINT
-UNSIGNED (0–100, recall ranking), `createdat`, `expiresat` NULL.
-Index `(cloneid, importance)`.
-
-`transcripts`: what a clone heard, appended by Brains in batches;
-Axon writes nothing. `id`, `cloneid` NULL FK → users (whose
-brain heard it), `speakerid` NULL FK → users (who spoke; NULL
-for system), `speakerkind` ENUM('user','clone','system'),
-`worldid` NULL FK, `roomkey`
-VARCHAR(64) NULL (stable room key from the map geometry),
-`text` TEXT, `spokenat` DATETIME, `expiresat` NULL.
-Index `(cloneid, spokenat)`.
-
-Retention: a nightly job deletes rows past `expiresat`. No
-partitioning until a table actually gets big.
-
-### 3.5 `worlds` and `worldmembers`
+### 3.4 `worlds` and `worldmembers`
 
 `worlds`: `id`, `ownerid` FK → users (maintainer or user), `name`, `description`,
 `rules` JSON (hearing radius, nearby radius, autonomy rules —
@@ -290,7 +298,7 @@ clone, one field now that they share a table), `role`
 ENUM('editor','member','visitor','banned'), `createdat`. The
 owner needs no row. Unique key `(worldid, userid)`.
 
-### 3.6 `mapversions` — map storage
+### 3.5 `mapversions` — map storage
 
 A **map** is the presence/audio geometry of a world: where
 participants may stand and move, which room they are in, who can
@@ -403,7 +411,7 @@ warn, not reject **[DECISION]**. REST vs JSON-RPC for map editing
 an ETag). Axon re-validates defensively at load and refuses a map
 it cannot compile.
 
-### 3.7 Credits: `creditledger`, `purchases`, `usagereports`
+### 3.6 Credits: `creditledger`, `purchases`, `usagereports`
 
 Packs and prices live in config/code, not the database. Spend is
 a plain balance check before work, debit after — no reservations.
@@ -418,7 +426,7 @@ ENUM('purchase','grant','debit','refund','adjustment'),
 `stage`
 ENUM('stt','llm','tts','voiceclone','avatar','hosting','other')
 NULL, `route` ENUM('cortex','cloud') NULL, `units` BIGINT
-UNSIGNED NULL, `requestid` VARCHAR(64) NULL UNIQUE (Brains
+UNSIGNED NULL, `requestid` VARCHAR(64) NULL UNIQUE (reporter
 idempotency key; MariaDB allows many NULLs in a unique key),
 `purchaseid` NULL FK, `note` VARCHAR(255) NULL, `createdat`.
 Index `(userid, createdat)`. Corrections are `adjustment` rows;
@@ -434,19 +442,26 @@ webhook, for audit), `createdat`, `paidat` NULL.
 Unique key `(provider, providerpaymentid)` — a replayed webhook
 finds the same row and credits nothing twice. Balance is credited
 only on a verified webhook, in one transaction with the ledger
-row. **[DECISION]** provider, pack sizes/pricing, credit unit
-(1 credit = €0.01 proposed), credit expiry, free test credits.
+row. **Decided 2026-12-14:** payment provider **Mollie first
+(iDEAL)**, Stripe later if ever; **1 credit = €0.01**; credit
+packs; credits **do not expire**; free sandbox test credits;
+family subscription first with Yvonta as maintainer, developer
+credits later. (Pack sizes/prices themselves are still to fill
+in.)
 
-`usagereports`: one row per Brains usage report. `id`,
+`usagereports`: one row per usage report (Brains reports LLM usage, Axon reports STT/TTS usage). `id`,
 `requestid` VARCHAR(64) UNIQUE, `maintainerid` FK → users (the
 payer, owner of the token), `apitokenid` FK, `cloneid` NULL
 FK → users (the clone that spent), `stage`, `route`, `units`
 BIGINT UNSIGNED, `creditscharged`
 BIGINT, `reportedat` DATETIME (Brains clock), `createdat`
 (server clock). The unique `requestid` is the idempotency gate:
-a retry inserts nothing and debits nothing.
+a retry inserts nothing and debits nothing. **Decided
+2026-12-14:** late reports are accepted up to **24 hours**;
+the balance never goes negative; in v1 only **trusted
+machines** may report usage (signed reports later).
 
-### 3.8 `log`
+### 3.7 `log`
 
 One table for failed logins and audit. `id`, `kind`
 ENUM('authfail','audit'), `userid` NULL FK → users (any type), `apitokenid` NULL FK,
@@ -487,9 +502,12 @@ WHERE t.tokenhash = ?            -- SHA-256(apikey)
 ```
 
 No row = refuse hello, write an `authfail` row to `log`, count
-for lockout. On success update `users.lastseenat`. The result
+for lockout. On success update `users.lastseenat`. The API
+returns a **`sessionid` to Axon, valid for that one Axon
+connection only** (decided 2026-12-14) — it is not a login
+session and is not stored in `sessions`. The result
 says who it is (`id`, `type`, `name`), which world it enters
-(`worldid`, then map version + hash per §4.6) and which
+(`worldid`, then map version + hash per §4.5) and which
 maintainer pays (`maintainerid`).
 
 ### 4.2 Balance check (Brains before spending)
@@ -524,27 +542,14 @@ VALUES (?, 'debit', -?, ?, ?, ?, ?, ?, ?, ?);
 COMMIT;
 ```
 
-A retry after a Brains outage hits the unique `requestid`, rolls
-back, and the API answers "already recorded". Late reports debit
-on arrival; balance may go negative and the next balance check
-stops new spend.
+A retry after an outage hits the unique `requestid`, rolls
+back, and the API answers "already recorded". Late reports are
+accepted up to 24 hours and debit on arrival; the balance
+**never goes negative** (decided 2026-12-14) — the debit cannot
+take `balancecredits` below zero, and the balance check stops
+new spend at zero.
 
-### 4.4 Memory recall (Brains fetch for a clone)
-
-```sql
-SELECT id, kind, text, importance, createdat
-FROM memories
-WHERE cloneid = ?   -- users.id of the clone
-  AND (expiresat IS NULL OR expiresat > NOW())
-ORDER BY importance DESC, createdat DESC
-LIMIT 50;
-```
-
-Ownership and consent are checked before this query runs.
-Selection intelligence is Brains work. **[DECISION]** recall
-shape/limit, transcript retention period.
-
-### 4.5 `presona` fetch (compatibility)
+### 4.4 `presona` fetch (compatibility)
 
 ```sql
 SELECT o.name AS owner, cl.name, cl.roletext AS role,
@@ -557,7 +562,7 @@ WHERE cl.type = 'clone' AND cl.ownerid = ? AND cl.name = ?
 Returns exactly `{owner, name, role, voice}` as EgoLink expects;
 `invars` accepted and ignored server-side (Brains renders).
 
-### 4.6 Map fetch (Axon reality start)
+### 4.5 Map fetch (Axon reality start)
 
 Active version for a world (resolve returns the same version +
 hash):
@@ -596,7 +601,7 @@ next draft, in one transaction.
   `purchases.webhookpayload`, `log.detail`. MariaDB stores JSON
   as LONGTEXT with a validity check. Query inside JSON only for
   dashboard convenience.
-- Nightly job: delete expired `memories`/`transcripts`, purge old
+- Nightly job: purge old
   `authfail` log rows, check each maintainer's `users.balancecredits` equals the
   ledger sum and alert on drift.
 - Backups: `mariadb-backup` or `mysqldump --single-transaction`
@@ -615,10 +620,10 @@ next draft, in one transaction.
 | `login` / `logout` / `isloggedin` | session hash lookup / `revokedat` / expiry |
 | `balance` → `long` | `balancecredits` of the maintainer who owns the token |
 | `userstats` | COUNT(users) per type; online/playing are Axon-live state **[DECISION]** |
-| `presona(name, invars)` → `{owner,name,role,voice}` | clone row fetch from `users` (§4.5), spelling kept |
+| `presona(name, invars)` → `{owner,name,role,voice}` | clone row fetch from `users` (§4.4), spelling kept |
 | `Api-Token` header | `apitokens.tokenhash` lookup |
 | `sessionid` cookie | `sessions.sessionhash` lookup |
-| `getcats/putdata/getdata` remote storage | **gone** — clone records, memory/transcript endpoints |
+| `getcats/putdata/getdata` remote storage | **gone** — proper records instead (clone rows in `users`, worlds, credits) |
 | Avatar GLB Base64 in storage | fields on the clone row in `users`; file at Womb/file service |
 | `llm.php` / `tts.php` / STT / voice cloning | **gone from API** — Brains; usage arrives as `usagereports` |
 
@@ -645,11 +650,14 @@ register/login/sessions, clone records, consent, `presona`),
 the user row),
 `world` (worlds, members), `map` (draft/
 publish, geometry validation + canonicalization + hash),
-`memory` (recall/append, transcript append), `credits`
+`credits`
 (purchases, webhooks, ledger, usage reports), `jsonrpc`,
 `httpserver` (libwebsockets or libmicrohttpd **[DECISION]** —
 libwebsockets matches Axon/Aura), `config` (environment only, no
 secrets in code).
+
+There is no `memory` module: a clone's history lives in Brains
+itself, not in this API (decided 2026-12-14).
 
 Prepared statements for every query with user input, no
 string-built SQL. Small connection pool (8–16). Transactions
@@ -661,25 +669,28 @@ for passwords, constant-time compare. Debug logging through
 
 ## 8. Decisions for Dirk
 
-1. Credit unit and pricing, payment provider (Mollie vs Stripe),
-   credit expiry, free test credits.
-2. Session lifetime; `userid` token expiry and who may revoke;
-   short-lived session-token exchange in v1 or later.
-3. Consent defaults: cloud routing opt-in or opt-out; recording/
-   memory retention; avatar URL signed vs unguessable.
-4. HTTP library for the C app; Argon2 library.
-5. Password migration from PHP: forced reset vs verify-and-rehash.
-6. `userstats` online/playing: Axon-reported, or dropped.
-7. Memory recall shape/limit; transcript retention period.
-8. One login identity per `users` row in v1: enough, or does
-   a user need identities under several maintainers' tokens
-   (then login-identity fields move back to their own table)? Admin
-   access: no admin type — flag on the maintainer row later?
-9. Maps: one map per world in v1 (this design); explicit walkable
-   polygons or bounds-minus-obstacles only; editor role or
-   owner-only editing; REST vs JSON-RPC for map editing; Axon
-   service token for map reads; publish reachability warn vs
-   reject.
+Decided 2026-12-14 and applied above: credit unit and payment
+provider (Mollie first, 1 credit = €0.01, no expiry, free
+sandbox test credits, family subscription first), session
+lifetime (30 days, sessionid as cookie next to the Api-Token
+header), `userid` token rules (long-lived, revocable by
+owner/maintainer, one per row in v1, connection-scoped
+`sessionid` from user resolve), cloud consent default
+(`ownhardwareonly`), avatar URLs (signed, Womb direct, photo
+not retained), consent/schedule as JSON on the clone row, and
+the removal of `memories`/`transcripts` (clone history lives
+in Brains). Still open:
+
+1. HTTP library for the C app; Argon2 library.
+2. Password migration from PHP: forced reset vs verify-and-rehash.
+3. `userstats` online/playing: Axon-reported, or dropped.
+4. Admin access: no admin type in v1 — Dirk's own maintainer
+   row plus direct DB access, or an `admin` flag later.
+5. Maps: one map per world in v1 (this design); explicit
+   walkable polygons or bounds-minus-obstacles only; editor
+   role or owner-only editing; REST vs JSON-RPC for map
+   editing; Axon service token for map reads; publish
+   reachability warn vs reject.
 
 ## Appendix A — CREATE TABLE SQL
 
@@ -711,8 +722,8 @@ CREATE TABLE users (
   wearables JSON NULL,
   consentcloud ENUM('allow','ownhardwareonly')
     NOT NULL DEFAULT 'ownhardwareonly',
-  consentrecording TINYINT(1) NOT NULL DEFAULT 0,
   stewards JSON NULL,
+  schedule JSON NULL,
   resident TINYINT(1) NOT NULL DEFAULT 0,
   worldid BIGINT UNSIGNED NULL,
   apitokenid BIGINT UNSIGNED NULL,
@@ -795,43 +806,6 @@ ALTER TABLE users
     FOREIGN KEY (apitokenid) REFERENCES apitokens(id),
   ADD CONSTRAINT fkusersworld
     FOREIGN KEY (worldid) REFERENCES worlds(id);
-
-CREATE TABLE memories (
-  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  cloneid BIGINT UNSIGNED NOT NULL,
-  aboutuserid BIGINT UNSIGNED NULL,
-  kind ENUM('fact','event','preference','relationship','summary')
-    NOT NULL DEFAULT 'fact',
-  text TEXT NOT NULL,
-  importance TINYINT UNSIGNED NOT NULL DEFAULT 50,
-  createdat DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  expiresat DATETIME NULL,
-  PRIMARY KEY (id),
-  KEY idxcloneimportance (cloneid, importance),
-  CONSTRAINT fkmemoriesclone FOREIGN KEY (cloneid) REFERENCES users(id),
-  CONSTRAINT fkmemoriesaboutuser
-    FOREIGN KEY (aboutuserid) REFERENCES users(id)
-) ENGINE=InnoDB;
-
-CREATE TABLE transcripts (
-  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  cloneid BIGINT UNSIGNED NULL,
-  speakerid BIGINT UNSIGNED NULL,
-  speakerkind ENUM('user','clone','system') NOT NULL DEFAULT 'user',
-  worldid BIGINT UNSIGNED NULL,
-  roomkey VARCHAR(64) NULL,
-  text TEXT NOT NULL,
-  spokenat DATETIME NOT NULL,
-  expiresat DATETIME NULL,
-  PRIMARY KEY (id),
-  KEY idxclonespoken (cloneid, spokenat),
-  CONSTRAINT fktranscriptsclone
-    FOREIGN KEY (cloneid) REFERENCES users(id),
-  CONSTRAINT fktranscriptsspeaker
-    FOREIGN KEY (speakerid) REFERENCES users(id),
-  CONSTRAINT fktranscriptsworld
-    FOREIGN KEY (worldid) REFERENCES worlds(id)
-) ENGINE=InnoDB;
 
 CREATE TABLE worldmembers (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,

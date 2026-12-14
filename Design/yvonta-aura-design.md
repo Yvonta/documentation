@@ -20,6 +20,34 @@ by this document.
 > Axon's TTS of Brains' text, and lip-sync stays audio-derived
 > from the received PCM. Brains no longer sends PCM for normal
 > conversations.
+>
+> **Revision note — 2026-12-14 (Dirk's decision round, items
+> 26–33 and 45–48 in `yvonta-decisions-all.md`).** Decided and
+> applied throughout this document: the **join mechanism** (Aura
+> asks the Yvonta API to join a world; the API returns the Axon
+> endpoint + context; Aura then connects to Axon and says hello
+> with `apikey + userid`); **`userid` issuance** is simple first
+> — login-then-issue, registration website-only in v1, pairing
+> code/QR later; **lip-sync** is audio-derived in Aura for all
+> speakers in v1, viseme metadata from Brains only an optional
+> later extra; **talk defaults** are push-to-talk on Linux and
+> voice-activity on Android, both switchable, and **AEC
+> (acoustic echo cancellation) is necessary** — not an optional
+> later extra; an **absent clone is simply not there** — no
+> stand-in, no empty puppet; the **avatar reference is relayed
+> by Axon in a control package** (types 7+, JSON) and Aura
+> downloads the GLB from Womb, and a participant with **no body
+> appears as a ghost** ("spook"), not a shell puppet; the
+> **Aura details package** (item 32) is decided as proposed —
+> **except credits display in Aura, which is removed entirely**
+> ("mag weg, niet nodig"); the one-time notice on entering a
+> world whose clones remember conversations **stays**;
+> **`lcusrelay` is removed** from Aura (it served a demo that
+> has already happened) and **`statetycho` is renamed to
+> `stateclone`**; and **Birth is incorporated into Aura** as a
+> character-creator UI made in C — the standalone JavaScript
+> web app does not grow. Where older text below differed, it
+> has been rewritten; §20 now lists only what is still open.
 **Companion documents:** `axon-design.md` (Axon voice server,
 presence, rooms, Brains contract), `yvonta-api-design.md`
 (Yvonta API as reverse-engineered from EgoLink),
@@ -98,7 +126,10 @@ It is the human's side of the ecosystem:
 1. **Shows a person, not a chat box.** A 3D clone (Womb GLB,
    wearables, viseme lip-sync, blinking, idle life) or a built-in
    persona shell (today: `clonedeus`, `clonesanta`), with
-   subtitles and an FFT voice visual as supporting cues.
+   subtitles and an FFT voice visual as supporting cues. A
+   participant with no body at all appears as a **ghost**
+   ("spook") — decided 2026-12-14, §8.2 — never as a default
+   shell puppet.
 2. **Carries a real conversation.** Microphone in, PCM 16000 to
    Axon; other participants' voices back, mixed locally,
    lip-sync derived per speaker. Push-to-talk or voice activity,
@@ -126,11 +157,15 @@ It is the human's side of the ecosystem:
 - **Not a registry.** No accounts, clone records, memory or
   credits are stored in Aura beyond a local cache and the user's
   own login credential (§9). The API is the record.
-- **Not a world editor, avatar creator or admin tool.** Birth
-  is the character-creator concept client; world/map editing
-  belongs to a dashboard/API tool. Aura may later offer a
-  wardrobe (swap wearables on your own avatar, §8.4) — that is
-  selection, not creation.
+- **Not a world editor or admin tool.** World/map editing
+  belongs to a dashboard/API tool. The character creator is a
+  different matter: **Birth is incorporated into Aura as a UI
+  made in C** (decided 2026-12-14) — the character-creator
+  function becomes part of Aura itself (raylib UI, §5.2, §18);
+  the standalone JavaScript web app does not grow. It is a
+  later step, not v1. Aura may also offer a wardrobe (swap
+  wearables on your own avatar, §8.4) — that is selection, not
+  creation.
 - **Not a general game engine or social network.** One world at
   a time, conversation first, movement in service of meeting
   people.
@@ -181,7 +216,9 @@ describes: an interactive real-time AI persona client in C;
 WebSockets to Axon via `libwebsockets`; FFT processor, ring
 buffers, audio gain, vowel detection for lip-sync; raylib 3D,
 spectrum visualiser, dynamic subtitles; LCUS USB relay control
-(`lcusrelay`); Linux x86_64 with `.deb` packaging and Android
+(`lcusrelay` — removed from Aura by Dirk's 2026-12-14 decision,
+§5.2; it was needed for a demo that has already happened);
+Linux x86_64 with `.deb` packaging and Android
 `arm64-v8a` (NDK, prebuilt static `libcurl`/`libwebsockets`/
 mbedTLS); configuration in `/etc/yvonta/aura.conf` when installed
 from the `.deb`; CC0. Root holds `assets/`, `config/`,
@@ -219,8 +256,10 @@ README as build/packaging truth, not architecture truth.
   Aura today effectively connects **without auth**, like
   EgoLink.
 - Known bugs from the review (fix order in §19): unchecked
-  `payloadlen` in `statetycho.c`; shutdown chain never runs, so
-  websocket/mic/relay are not torn down; early websocket text
+  `payloadlen` in `stateclone.c` (the module was named
+  `statetycho` until Dirk's rename decision, 2026-12-14);
+  shutdown chain never runs, so websocket/mic are not torn
+  down; early websocket text
   can crash on null subtitles; double-free in log; races in
   ring buffers; no reconnect; `free(0)`-class leak in
   `CLONEMANAGER_DESTROY`.
@@ -314,11 +353,13 @@ three differently (§9 gives the storage rules):
   identification, not a user secret.
 - **`sessionid`** — from API `login`/`register`
   (email + password), for app/API calls: persona list, world
-  list, balance display.
+  list. (Aura shows no balance or credits anywhere — decided
+  2026-12-14, §7.2.)
 - **`userid`** — the bearer login token for the Axon hello,
   identifying this user within the maintainer's app.
 
-Proposed flow, in order of preference:
+The flow (issuance decided 2026-12-14: login-then-issue
+first, simple first), in order of preference:
 
 1. **Email + password login** (exists in the API today,
    client-proven via EgoLink): Aura calls `login`, stores the
@@ -328,19 +369,19 @@ Proposed flow, in order of preference:
    (`yvonta-api-design.md` §2.3/§9), and Aura cannot invent it.
    Until it lands, development uses a manually provisioned
    credential (§9.4).
-2. **Pairing code / QR** **[DECISION]**: the maintainer's
-   dashboard or another logged-in device shows a short code;
-   Aura exchanges it for `sessionid` + `userid`. Best on
-   Android/TV-like use where typing a password is painful, and
-   the natural way a family member's device gets access to a
-   clone without sharing a password. Needs an API pairing
-   endpoint (designed here as a requirement, not assumed).
-3. **Register** in Aura: the API method exists
-   (`email, password, name, gender, birthdate`). **[DECISION]**
-   whether Aura offers registration or only login — proposal:
-   login + pairing in Aura v1; registration stays on the
-   website/dashboard, so Aura never becomes the account-recovery
-   surface.
+2. **Pairing code / QR** — **later, not v1** (decided
+   2026-12-14: "eerst simpel" — login-then-issue first). The
+   maintainer's dashboard or another logged-in device will show
+   a short code; Aura exchanges it for `sessionid` + `userid`.
+   Best on Android/TV-like use where typing a password is
+   painful, and the natural way a family member's device gets
+   access to a clone without sharing a password. Needs an API
+   pairing endpoint (designed here as a requirement, not
+   assumed).
+3. **Register**: the API method exists (`email, password, name,
+   gender, birthdate`), but **registration is website-only in
+   v1** (decided 2026-12-14): Aura offers login only, so Aura
+   never becomes the account-recovery surface.
 
 After login, Aura shows who you are (name, avatar if any) and
 a **Log out** that revokes locally and calls API `logout`;
@@ -364,8 +405,10 @@ The persona list is the home screen after login:
 - Built-in shells (`clonesanta`, `clonedeus`) appear as
   personas whose body is local; their mind is still a brain in
   Brains (Santa is a clone row + brain, not code in Aura).
-  The shell is a rendering choice recorded on the clone record
-  or in local config **[DECISION]** (§7.2).
+  Which body a clone has is recorded on the clone record, with
+  a local override in settings (decided 2026-12-14, §7.2); a
+  participant with no body at all is a ghost, not a shell
+  (§8.2).
 - Selecting a persona starts the **joining state** (§4):
   resolve → connect Axon → hello → welcome → load body
   (cache first, §8) → conversation. Each step shows progress
@@ -456,8 +499,8 @@ signature, never competing with the face.
   see-but-not-hear. Aura renders nearby participants in
   adjacent rooms (through doorways/windows as the scene
   allows) but plays no audio from them and shows them as not
-  in your hearing set. **[DECISION]** stands in
-  `axon-decisions.md` entry 7; Aura follows Axon's answer.
+  in your hearing set. Decided with the Axon movement numbers
+  (2026-12-14): see-but-not-hear; Aura follows Axon's answer.
 
 ### 3.7 Subtitles and the FFT visual
 
@@ -489,8 +532,9 @@ signature, never competing with the face.
 ## 4. Screens and states
 
 Aura is a state machine first and a set of screens second. The
-existing code already has state modules (e.g. `statetycho.c`);
-this design names the states the product needs and what each
+existing code already has state modules (e.g. `stateclone.c`,
+renamed from `statetycho` on 2026-12-14); this design names
+the states the product needs and what each
 may/may not do. Exact module mapping is §5.
 
 | State | User sees | Mic | Network | Exits to |
@@ -522,11 +566,12 @@ Rules:
 - **One conversation at a time.** Joining another persona/world
   byes the current reality first. No background realities.
 
-**[DECISION]** State naming in code: keep existing state-module
-names where they exist (including `statetycho`) and add states
-in Dirk's style, or rename to the table above in one cleanup
-step. Proposal: keep existing names; the table is product
-language, not a rename order.
+**State naming in code (decided 2026-12-14):** `statetycho`
+is renamed to **`stateclone`** — the new name applies
+everywhere Aura's modules/states are listed, including the
+known-bug list (§19). Other existing state-module names stay;
+the table above is product language, not a rename order for
+the rest.
 
 ---
 
@@ -581,7 +626,7 @@ before it is built. Names are proposals where marked.
 | Module | Status | Responsibility |
 |---|---|---|
 | `main` | existing | Entry, window, main loop, ordered shutdown (§19). |
-| state modules (incl. `statetycho`) | existing | Screen/state machine (§4). Payload validation fixed here first (§19). |
+| state modules (incl. `stateclone`) | existing | Screen/state machine (§4). Payload validation fixed here first (§19). (`stateclone` was `statetycho` until the 2026-12-14 rename.) |
 | `clonemanager` | existing | Clone shell lifecycle: birth/die/live/`apperence` callbacks; owns the focused clone. |
 | `clonedeus`, `clonesanta` | existing | Built-in persona shells (rendering only; mind is a brain). |
 | `clonewomb` | delivered, not integrated | Womb GLB clone shell: sparse morph deltas, viseme + blink (§8, §11). |
@@ -590,14 +635,15 @@ before it is built. Names are proposals where marked.
 | `buspackage` | existing (shared) | Wire format + `BUSPACKAGEMT` enum. Adopt bye 6, `userid` rename, movement/PCM sub-headers (§6). Byte-identical with Axon/EgoLink/Brains. |
 | audio / FFT / ring buffers | existing | Capture, playback, gain, FFT, vowel detection. Races to fix; jitter/mix/VAD design in §10. |
 | subtitles | existing | Dynamic subtitle rendering. Null-crash fix (§19); per-speaker lines (§6.5). |
-| `lcusrelay` | existing | LCUS USB relay hardware control. Out of conversation scope; keep isolated, never on the audio path. **[DECISION]** its product role (§20). |
+| `lcusrelay` | **removed** (2026-12-14) | LCUS USB relay hardware control. Dirk: it was needed for a demo that has already happened, so it goes out of Aura entirely — not in the architecture, the shutdown chain or the bug list. Recorded here only as history. |
 | `log`, config (`aura.conf`) | existing | Logging via `E(...)`; config file. Credential logging forbidden (§9); double-free fix (§19). |
-| `yvontaapi` (client) | proposed | HTTPS JSON-RPC to Yvonta API: login/logout, persona/world lists, `presona`, balance display. libcurl + cjson, worker thread, double `code/message/data` convention. Name mirrors Axon's `yvontaapi.c/.h` deliberately. |
+| `yvontaapi` (client) | proposed | HTTPS JSON-RPC to Yvonta API: login/logout, persona/world lists, `presona`, join call (§7). No balance/credits display — removed from Aura entirely (2026-12-14). libcurl + cjson, worker thread, double `code/message/data` convention. Name mirrors Axon's `yvontaapi.c/.h` deliberately. |
 | `credentials` | proposed | Secure storage of `sessionid` + `userid` (+ pairing), per platform (§9). The only module that touches credential values. |
 | `participants` | proposed | Nearby participant table: identity, avatar ref, authoritative state, interpolation, speaking state, hearing-set membership for the indicator. |
 | `world` / `scene` | proposed | World scene load (`renderassetref`), map geometry for room names/prediction, camera, movement input → intent. |
 | `settings` | proposed | Persisted user settings (§15), separate from system `aura.conf`. |
 | `platform` | proposed | Linux/Android differences behind one interface: paths, permissions, audio routing, lifecycle, secure storage backend (§13). |
+| `birth` (character creator) | proposed, later | Birth incorporated into Aura as a UI made in C (decided 2026-12-14): the character-creator function (photo + macros → Womb avatar, wearable choices) as a raylib UI inside Aura. The standalone JavaScript web app does not grow. Generation itself stays Womb's job. |
 
 Threading rules (proposed, keep it boring):
 
@@ -638,7 +684,8 @@ Dirk's rules, as stated 2026-12-12 and recorded in
 - Match the file being edited (indentation, blank lines,
   comment style, brace style); new files follow the
   brace-on-own-line style of `main.c`/`clonemanager.c`
-  **[DECISION]** in `axon-decisions.md` entry 2.
+  (decided in `axon-decisions.md`: opening brace on its own
+  line for new files; match the file when editing).
 - Load-bearing spellings stay until a coordinated rename step:
   `apperence` (Aura callbacks), `presona` (API method). New
   names are spelled correctly.
@@ -656,9 +703,8 @@ localhost/dev). The frame is shared byte-for-byte with Axon,
 EgoLink and Brains (`axon-design.md` §10): 16-byte header —
 magic `0xDEADBEEF`, version, type, serial, payloadlen — plus up
 to 4096 bytes payload. EgoLink pads frames to a fixed 4112
-bytes; whether Aura/Axon pad or send exact length is a
-**[DECISION]** to settle with Axon in the protocol step
-(proposal: send exact length, accept both).
+bytes; Aura's side is **decided (2026-12-14): send exact frame
+lengths, accept padded**.
 
 ### 6.1 Package types
 
@@ -671,7 +717,7 @@ bytes; whether Aura/Axon pad or send exact length is a
 | 4 | `BUSPACKAGEMT_MOVEMENT` | movement intent | nearby participant state list |
 | 5 | `BUSPACKAGEMT_HELLO` | `apikey[128] + userid[128]`, first package, exactly 256 bytes | — |
 | 6 | `BUSPACKAGEMT_BYE` | empty payload, on leave/logout/shutdown | — (designed; add to Aura) |
-| 7+ | welcome, error, participant state, recording indicator, ping/pong, redirect | — (state requests if agreed) | JSON control payloads; numbers agreed with Axon/EgoLink/Brains **[DECISION]** |
+| 7+ | welcome, error, participant state, recording indicator, ping/pong, redirect | — (state requests if agreed) | JSON control payloads (decided 2026-12-14: control messages use new packet types from 7 with JSON payloads, shared by Aura, EgoLink and Brains; audio and movement stay binary) |
 
 ### 6.2 Hello, welcome, refusal
 
@@ -697,20 +743,17 @@ bytes; whether Aura/Axon pad or send exact length is a
    version from Axon and refuses anything else with a clear
    "update Aura" message **[DECISION]** version policy.
 
-**Choosing where to join.** Hello carries identity only — no
-persona name, no world id, no `sessionid` (decided; the struct
-does not grow). So *which* persona/world a hello joins must be
-settled before or around the hello: user resolve returns the
-user's world (`users.worldid`), and placement is an open Axon
-decision (`axon-decisions.md` entry 8: API directs the client
-to a host/reality). For Aura this means: persona/world
-selection happens against the **API first** (§7), which returns
-where to connect (Axon address + reality context) or records
-the intended world for resolve to return. **[DECISION]** exact
-mechanism — proposal: API "join" call returning Axon endpoint +
-short-lived join context, hello unchanged. Until that exists,
-one-to-one with the account's default clone/world is the MVP
-path, and the persona list is honest about it.
+**Choosing where to join (decided 2026-12-14).** Hello carries
+identity only — no persona name, no world id, no `sessionid`
+(the struct does not grow). *Which* persona/world a hello joins
+is settled before the hello, against the **API first** (§7):
+**Aura asks the Yvonta API to join a world; the API returns
+the Axon endpoint + context (who you are, where you spawn);
+Aura then connects to that Axon endpoint and says hello
+(`apikey + userid`).** The hello itself is unchanged. Until
+the API join call exists, one-to-one with the account's
+default clone/world is the MVP path (against the mock API,
+§7.2), and the persona list is honest about it.
 
 ### 6.3 Presence and movement (type 4)
 
@@ -726,7 +769,8 @@ path, and the persona list is honest about it.
   avatars as participants enter/leave the nearby set (§12).
 - Join/leave rides the nearby mechanism; identity/avatar
   details for a new participant id arrive via welcome/control
-  packages **[DECISION]** shape (§8.2). Aura must handle a
+  packages (decided carrier, §8.2: Axon relays the avatar
+  reference in a control package). Aura must handle a
   movement update for an unknown id by showing a placeholder
   until identity lands, never by crashing.
 - Movement is latest-wins: a dropped update is replaced by the
@@ -738,9 +782,9 @@ path, and the persona list is honest about it.
   Aura resamples the device rate to 16000 on capture and
   16000 to the device rate on playback, locally (§10). No MP3,
   no codec negotiation.
-- Chunk size proposal: 20–40 ms per package (640–1280 bytes),
-  inside the 4096 payload with room for the sub-header
-  **[DECISION]** with Axon/Brains (`axon-decisions.md` entry 5).
+- Chunk size (decided 2026-12-14): 20–40 ms per package
+  (640–1280 bytes), inside the 4096 payload with room for the
+  sub-header; WebSocket/TCP transport, no UDP path.
 - Received PCM carries a **speaker sub-header**: speaker
   participant id, sequence, distance/gain info. Aura routes
   each stream to that participant's jitter buffer, mixer
@@ -773,17 +817,17 @@ path, and the persona list is honest about it.
   text of human speech** where a clone, subtitles or a
   transcript require it. Aura generates no subtitles and
   transcribes nothing locally for this design.
-- Chat payload needs speaker id + kind (subtitle vs typed)
-  **[DECISION]** sub-header vs JSON for type 1 — proposal:
-  same fixed sub-header shape as PCM for speaker id, UTF-8
-  text after it, bounded length, invalid UTF-8 dropped.
+- Chat payload (decided 2026-12-14): fixed speaker sub-header
+  (same shape as PCM, for speaker id + kind: subtitle vs typed)
+  + UTF-8 text after it, bounded length, invalid UTF-8 dropped.
 - Aura sends typed chat the same way. Own typed line echoes
   locally immediately; Aura does not wait for relay-back.
 
  Participant state (listening / thinking / speaking)
 
 Animation state rides movement updates (§6.3) and, for
-one-to-one where nobody moves, a control package **[DECISION]**.
+one-to-one where nobody moves, a control package (type 7+ JSON,
+decided 2026-12-14).
 States Aura renders: idle, walking, running, sitting,
 listening, thinking, speaking, away/absent. A brain sets its
 clone's listening/thinking/speaking; Aura sets its own user's
@@ -795,7 +839,7 @@ idle is the honest fallback.
 ### 6.7 Validation, rate limits, backpressure (client side)
 
 Aura validates everything it receives, because the
-`statetycho.c` bug class must not recur: magic, version,
+`stateclone.c` bug class must not recur: magic, version,
 `payloadlen ≤ 4096` **before** any copy or NUL-termination,
 type known, PCM payload even length, movement floats finite
 and clamped, chat bounded UTF-8, JSON control payloads parsed
@@ -837,8 +881,9 @@ are stated here so the API steps can satisfy them:
 
 1. **Clone list for this user** — clones owned by / shared with
    the logged-in user: id, name, description, avatar reference
-   (`wombavatarid`, `avatarurl`, `wearables` JSON), shell hint
-   (built-in vs Womb body), home world. Source: `users` rows
+   (`wombavatarid`, `avatarurl`, `wearables` JSON), body hint
+   (built-in shell vs Womb body vs no body — no body renders as
+   a ghost, §8.2), home world. Source: `users` rows
    `type=clone` (`ownerid`, `stewards`).
 2. **World list + membership** — worlds the user may enter:
    id, name, description, `renderassetref`, public/member.
@@ -852,13 +897,14 @@ are stated here so the API steps can satisfy them:
 5. **Presence hints** — brain here / callable / away / quiet,
    for the persona list (§3.3). May start as join-attempt
    results only.
-6. **Balance display** — `balance` exists; it is the
-   maintainer's `balancecredits`. Aura may show it to a
-   maintainer/owner ("credits low") but never gates joining a
-   conversation on it: relaying voice costs no credits, and
-   insufficient-credits behaviour belongs to Brains
-   (`axon-decisions.md` entry 15). Aura only renders the
-   resulting clone state honestly.
+6. **No balance/credits display in Aura** (decided
+   2026-12-14: showing credits in Aura "mag weg, niet nodig").
+   The API's `balance` method exists, but Aura does not call it
+   for display and has no credits UI at all — no balance, no
+   "credits low", no purchase. Insufficient-credits behaviour
+   belongs to Brains (`axon-decisions.md` entry 15); Aura only
+   renders the resulting clone state (present but quiet, §14)
+   honestly, without mentioning credits.
 
 Until 1–4 land, Aura development runs against a **mock API**
 (same approach as Axon's mock, `axon-design.md` §5.5):
@@ -917,13 +963,20 @@ not rewriting it.
   clone record (§7.2) or join response. Built-in shell if the
   record says so (Santa/Deus), else Womb body + wearables.
 - **Nearby participants (world):** each participant's avatar
-  reference must reach Aura — proposed in welcome/control
-  identity packages (§6.3): participant id, display name,
-  user-or-clone kind, avatar id/URL + wearable names, shell
-  hint. **[DECISION]** exact carrier (Axon control package vs
-  API fetch by participant identity). Proposal: Axon relays
-  identity + avatar reference it got at resolve; Aura fetches
-  GLBs from Womb/cache. Axon never proxies GLB bytes.
+  reference reaches Aura via **Axon control packages**
+  (decided 2026-12-14): Axon relays the avatar reference in a
+  control package (type 7+, JSON) — participant id, display
+  name, user-or-clone kind, avatar id/URL + wearable names,
+  body hint. Aura downloads the GLB from Womb (or cache).
+  Axon never proxies GLB bytes.
+- **No body = ghost (decided 2026-12-14).** A participant with
+  no body — no Womb avatar, no built-in shell — appears as a
+  **ghost** ("spook"): Dirk chose a ghost over an angel or a
+  standard shell puppet. The ghost is the default no-body form
+  in one-to-one and in worlds. A local override (e.g. showing
+  someone simplified on a weak phone, §8.5) is a rendering
+  choice on top of a body that exists; it does not replace the
+  ghost as the no-body default.
 - **Own avatar:** the user's own `users` row reference, shown
   in home/settings and as others see you (Aura need not render
   self in first person; a mirror/preview in wardrobe is enough).
@@ -937,11 +990,14 @@ not rewriting it.
   GLB-header validated before use; a corrupt cache entry is
   deleted and refetched once, then placeholder.
 - Cache lives in the per-user app data directory (§13), with a
-  size budget and LRU eviction **[DECISION]** budget (proposal:
-  512 MB, settings-visible, clear-cache button).
-- **Placeholder always exists:** a simple built-in figure/name
-  plate renders instantly while a body downloads, and remains
-  if download fails. Conversation never waits on a GLB.
+  size budget and LRU eviction (decided 2026-12-14: **512 MB
+  LRU**, settings-visible, clear-cache button).
+- **Placeholder while a body loads:** a simple built-in
+  figure/name plate renders instantly while a body that exists
+  downloads, and remains if that download fails. Conversation
+  never waits on a GLB. This placeholder is a loading state,
+  not a body choice: a participant who has **no body at all**
+  is shown as a ghost (§8.2), not as this placeholder.
   Wearables pop in as they arrive; body first, then hair/
   clothing, shoes/glasses last.
 - Offline: cached bodies render; uncached participants are
@@ -952,8 +1008,11 @@ not rewriting it.
 Swapping own hair/clothing/shoes/glasses from the Womb
 catalogue, previewed on own avatar, selection saved back to
 the API record (`wearables` JSON). Creation (photo → new body)
-stays in Birth/Womb flow, not Aura v1. **[DECISION]** whether
-wardrobe is MVP-adjacent or later (proposal: later, §18).
+is the Birth character creator, which becomes part of Aura
+itself as a C UI (decided 2026-12-14, §5.2) — a later step,
+not Aura v1; the generation itself is Womb's. **[DECISION]**
+whether wardrobe is MVP-adjacent or later (proposal: later,
+§18).
 
 ### 8.5 Rendering many bodies
 
@@ -1001,11 +1060,13 @@ tuned on Android hardware, not guessed (§17).
 - **Android:** Android Keystore-backed storage (encrypted
   preferences / keystore-wrapped key). Credential survives app
   update, dies on uninstall/clear-data. Biometric unlock to
-  open Aura is a setting, not a default **[DECISION]**.
-- **Linux:** Secret Service (libsecret) when available;
-  fallback is a per-user file with `0600` permissions in the
-  app data directory, clearly documented as weaker. Never
-  `/etc`, never the working directory.
+  open Aura is a setting, **off by default** (decided
+  2026-12-14).
+- **Linux:** Secret Service (libsecret) when available
+  (decided 2026-12-14); fallback is a per-user file with
+  `0600` permissions in the app data directory, clearly
+  documented as weaker. Never `/etc`, never the working
+  directory.
 - The `credentials` module hides the backend; no other module
   reads credential files or keystore entries directly.
 
@@ -1040,9 +1101,10 @@ enabled in release builds.
   s16le** → ring buffer → VAD/PTT gate → 20–40 ms chunks →
   buspackage type 2. End-of-speech (type 3) on gate close.
 - **Push-to-talk** (hold key/button) and **open mic with voice
-  activity detection** both supported. Defaults **[DECISION]**:
-  proposal — PTT on Linux desktop (keyboard), VAD on Android
-  (hands-free), both switchable, current mode always visible.
+  activity detection** both supported. Defaults **decided
+  2026-12-14: push-to-talk on Linux desktop (keyboard),
+  voice-activity (VAD) on Android (hands-free), both
+  switchable**, current mode always visible.
 - VAD is simple energy/zero-crossing with hangover, tuned to
   not clip first syllables (small pre-roll buffer). Aura does
   no STT; VAD only gates transmission and speaking state.
@@ -1061,9 +1123,10 @@ enabled in release builds.
   subtitles emphasis and FFT.
 - Gap concealment: short silence/fade on underrun; no
   time-stretching in v1. TCP head-of-line stalls are measured
-  before any UDP discussion (`axon-decisions.md` entry 5) —
-  Aura instruments chunk arrival vs playback for that
-  measurement.
+  and reported, but the transport stays **WebSocket-only —
+  there is no UDP path** (decided 2026-12-14; `axon-decisions.md`
+  entry 5) — Aura instruments chunk arrival vs playback for
+  that measurement.
 
 ### 10.3 Spatial rendering
 
@@ -1087,10 +1150,13 @@ clone's own speech. Layered defence, in order:
 3. **Half-duplex fallback:** if echo is detected (mic energy
    correlated with playback), Aura suggests PTT and can switch
    automatically with a visible notice.
-4. **Real AEC** (acoustic echo cancellation) is **[DECISION]**:
-   a library choice with licensing/size consequences on Android;
-   proposal — measure 1–3 first, adopt AEC only if barge-in on
-   speakers must work hands-free.
+4. **Real AEC (acoustic echo cancellation) is necessary**
+   (decided 2026-12-14 — Dirk explicitly: AEC is necessary,
+   not an optional later extra). Aura includes an AEC library;
+   the library choice still has licensing/size consequences on
+   Android to work out, but the capability is a requirement,
+   not something measures 1–3 can substitute for. Measures 1–3
+   stay as supporting defences alongside AEC.
 
 Aura never sends its own playback back as mic audio knowingly.
 Barge-in itself is Axon's job (stop the TTS, notify Brains,
@@ -1117,15 +1183,17 @@ and clones alike (a clone's audible voice is Axon's TTS PCM) —
 with no protocol change, and it cannot desync from the voice the
 user actually hears, because it is derived from that voice.
 
-**Settled 2026-12-14 and no longer open:** there is no Brains
-viseme/metadata stream in this design. Brains sends text only;
-it has no TTS timing or phoneme metadata to send, because it
-does not synthesise the speech. Any earlier proposal of
+**Settled 2026-12-14 and no longer open:** lip-sync is
+audio-derived in Aura for **all** speakers in v1 (for clones,
+from the TTS audio Axon sends). There is no Brains
+viseme/metadata stream in v1. Brains sends text only; it has no
+TTS timing or phoneme metadata to send, because it does not
+synthesise the speech. Any earlier proposal of
 "subtitles/metadata from Brains' TTS" or "PCM from the clone"
-is superseded. Lip-sync in Aura is audio-derived from received
-PCM, full stop; revisit only if audio-derived quality is judged
-insufficient on Womb faces, and then the metadata source would
-be Axon's speech conversion, not Brains.
+is superseded. Viseme metadata from Brains is only an
+**optional later extra** if audio-derived quality is judged
+insufficient on Womb faces — and the more natural metadata
+source then would be Axon's speech conversion, not Brains.
 
  Viseme mapping
 
@@ -1165,10 +1233,13 @@ display with the voice is enough, and honest.
   a room of clones does not sway in unison. Idle stops being
   subtle the moment it looks like a screensaver; tune by eye.
 - **Listening/thinking/speaking** body language follows §6.6
-  state. Absent brain = avatar absent or clearly asleep/away
-  placeholder, never idle-animated as if present **[DECISION]**
-  absent presentation (proposal: not rendered in one-to-one —
-  "away" screen; in worlds, not spawned).
+  state. **Absent brain = the clone is simply not there**
+  (decided 2026-12-14: "dan is hij er gewoon niet"). No
+  stand-in, no empty puppet, no idle-animated placeholder as if
+  present: in one-to-one Aura shows an "away" state (the clone
+  is not rendered one-to-one); in worlds the clone is not
+  spawned. An "away" indication in the people list (§3.3) is
+  the honest way to show it.
 
 ---
 
@@ -1180,10 +1251,11 @@ display with the voice is enough, and honest.
   local prediction; Axon's compiled map is authoritative for
   collision, rooms and hearing.
 - **Camera:** one-to-one is a fixed portrait framing with
-  subtle drift; world is third-person follow with orbit,
-  collision-aware so walls do not swallow the camera
-  **[DECISION]** first-person option (proposal: later; third
-  person shows your own avatar and who is near you).
+  subtle drift; world camera is **third-person in v1**
+  (decided 2026-12-14) — follow with orbit, collision-aware so
+  walls do not swallow the camera; third person shows your own
+  avatar and who is near you. A first-person option is a later
+  extra, not v1.
 - **Input:** WASD/arrows + mouse orbit (Linux), virtual stick +
   drag orbit (Android), gamepad if raylib exposes it cleanly.
   All input becomes intent (§6.3); Aura never sends positions.
@@ -1220,14 +1292,13 @@ designed, not discovered:
 | Performance | Desktop GPU headroom | Thermal/battery budget: quality scaling, FFT cap, avatar cap (§8.5) |
 | Updates | Package manager | APK/store update; protocol version refusal message (§6.2) |
 
-Android lifecycle rules (proposed): backgrounding mutes the
-mic immediately and shows a persistent notification while
-connected ("In conversation with \<name\> — mic muted");
-returning unmutes only by user action. A phone call pauses
-Aura audio and mutes; the reality sees you as away/muted, not
-vanished, until bye or timeout. **[DECISION]** keep socket in
-background vs bye-and-rejoin (proposal: keep with mute for
-short backgrounds, bye after a timeout — measure battery).
+Android lifecycle rules (decided 2026-12-14): backgrounding
+**mutes the mic immediately** and shows a persistent
+notification while connected ("In conversation with \<name\>
+— mic muted"); Aura **keeps the socket briefly, then sends a
+clean bye**; returning unmutes only by user action. A phone
+call pauses Aura audio and mutes; the reality sees you as
+away/muted, not vanished, until bye or timeout.
 
 Linux specifics: respect XDG paths, no root-owned user data,
 `.deb` upgrades preserve `/etc` config and never touch user
@@ -1250,7 +1321,7 @@ no infinite spinners, no silent retries of refused credentials.
 | Hello refused: no world access | Back to home, name the world, suggest asking the owner. Credential kept. |
 | Brain absent / clone away | Persona shows away; joining explains and offers "try again" / pick another. No fake local clone. |
 | Brain starts slowly | Joining progress in words with elapsed time; cancel returns home (bye if connected). |
-| Credits exhausted (clone quiet) | Clone present but silent per Brains behaviour; Aura shows the state and, for owner/maintainer, where credits are managed. Aura does not sell credits in v1 **[DECISION]**. |
+| Credits exhausted (clone quiet) | Clone present but silent per Brains behaviour; Aura shows the state plainly. Aura has no credits display and no purchase — credits are not shown in Aura at all (decided 2026-12-14). |
 | Network drop mid-conversation | `reconnecting` state: mic muted, scene held honestly, backoff retry (proposal 1s→2s→5s→15s cap, jitter), re-hello same identity; success resumes in place, failure after timeout returns home with explanation. |
 | Axon restart / reality closed | Same reconnect path; if reality is gone, home with "the world closed" message. Positions may reset to spawn — shown, not hidden. |
 | Mic denied / no mic | Listen + subtitles + typed chat mode; banner with fix-it guidance; speaking state never claimed. |
@@ -1323,9 +1394,13 @@ for the maintainer; user settings never write there.
   Axon's speech routing (any cloud speech processing); Aura displays
   the clone's consent state where the API exposes it and links
   to where owners change it. Aura never asks consent on
-  Brains' behalf mid-conversation **[DECISION]** first-talk
-  consent prompt for visitors (proposal: one-time plain notice
-  when entering a world with remembering clones).
+  Brains' behalf mid-conversation. **Decided (2026-12-14): the
+  one-time notice stays** — when entering a world whose clones
+  remember conversations, Aura shows one short notice, once:
+  the clones here remember conversations, like people do. (A
+  clone's memory cannot be turned off — see the Brains and
+  Afterlife designs; the notice informs, it does not offer an
+  opt-out.)
 
 ---
 
@@ -1377,7 +1452,7 @@ for the maintainer; user settings never write there.
   package→playback), echo/ducking checks on speakers, device
   switching, Android routing/interruption.
 - **Soak/robustness:** malformed package fuzzing against the
-  receiver (the `statetycho` class), socket stall/backpressure,
+  receiver (the `stateclone` class), socket stall/backpressure,
   cache corruption, GLB corruption, 1-hour conversation memory
   stability under ASan.
 - **Platform:** Linux `.deb` install/upgrade preserving config;
@@ -1409,9 +1484,11 @@ lip-sync + blink, reconnect, plain-words errors, Linux first,
 Android conversation parity.
 
 Out of MVP: worlds/movement (needs Axon presence), wardrobe,
-pairing QR (needs API endpoint), AEC library, any viseme
-metadata stream (settled out, §11.1), multi-account, credit
-purchase in-app.
+pairing QR (later, §3.2), any viseme metadata stream (optional
+later extra only, §11.1), multi-account, and any credits UI —
+Aura never displays or sells credits (§7.2). **AEC is not on
+this list: it is necessary** (§10.4) and part of the
+conversation work, not a later extra.
 
 ### 18.2 Steps (proposed order)
 
@@ -1429,24 +1506,29 @@ purchase in-app.
    (API/mock), presona display, join flow, joining states.
 5. **Conversation polish:** per-speaker streams, jitter/mix,
    subtitles per speaker, state rendering
-   (listening/thinking/speaking), echo ducking, reconnect.
-   MVP complete here.
+   (listening/thinking/speaking), echo ducking **and AEC**
+   (necessary, §10.4), reconnect. MVP complete here.
 6. **Android parity:** permissions, routing, lifecycle,
    Keystore, touch input, performance caps.
 7. **Worlds:** movement intent + nearby interpolation,
    participants + avatar refs, scene/map load, rooms +
    hearing indicator, spatial fade. (After Axon presence.)
-8. **Later:** wardrobe, pairing, AEC if measured necessary,
-   panning, first-person, themes.
+8. **Later:** wardrobe, pairing (code/QR), the Birth character
+   creator as an in-Aura C UI (§5.2), panning, first-person,
+   themes.
 
 ### 18.3 Later, explicitly
 
 Resident-clone visiting at scale, group conversation UI
-refinements, world creation/editing (not Aura), avatar
-creation (Birth/Womb), developer embedding (EgoLink's job),
-UDP voice (only on measurement, Axon decision), LCUS relay
-productisation **[DECISION]**. (No longer listed: a Brains
-metadata blend — settled out on 2026-12-14, §11.1.)
+refinements, world creation/editing (not Aura), developer
+embedding (EgoLink's job), UDP voice (not compatible with the
+web — decided out, 2026-12-14). The Birth character creator
+belongs here as a step too: it becomes part of Aura as a C UI
+(§5.2, §18.2 step 8), while avatar generation stays Womb's.
+(`lcusrelay` productisation is no longer listed: the module is
+removed, §5.2. A Brains metadata blend is no longer listed
+either — viseme metadata is at most an optional later extra,
+§11.1.)
 
 ---
 
@@ -1458,8 +1540,8 @@ new features build on the broken part.
 
 | # | Bug | Harm | Fix direction |
 |---|---|---|---|
-| 1 | Unchecked `payloadlen` in `statetycho.c` | Memory corruption from any server/network input; the `payload[payloadlen]='\0'` class | Validate magic/version/`payloadlen ≤ 4096` before any copy (§6.7); fuzz the receiver |
-| 2 | Shutdown chain never runs (websocket/mic/relay not torn down) | Hangs, leaked devices, mic left open — a privacy bug, not just tidiness | Ordered idempotent shutdown (§5.2); bye before socket close |
+| 1 | Unchecked `payloadlen` in `stateclone.c` (renamed from `statetycho.c`, 2026-12-14) | Memory corruption from any server/network input; the `payload[payloadlen]='\0'` class | Validate magic/version/`payloadlen ≤ 4096` before any copy (§6.7); fuzz the receiver |
+| 2 | Shutdown chain never runs (websocket/mic not torn down) | Hangs, leaked devices, mic left open — a privacy bug, not just tidiness | Ordered idempotent shutdown (§5.2); bye before socket close |
 | 3 | `SENDHELLO` ordering bug + empty hardcoded credentials | Aura connects unauthenticated; blocks the whole hello design | Queue hello on live connection; credentials from `credentials` module; `userid` rename (§6.2, §9) |
 | 4 | Early websocket text crashes on null subtitles | Crash on first subtitle before UI ready | Subtitle queue exists from boot; drop/buffer until screen ready |
 | 5 | Ring-buffer races (audio/network) | Glitches, corruption under load; blocks audio work | Single-producer/single-consumer discipline or locked rings; ASan + soak |
@@ -1478,65 +1560,79 @@ Also from the Axon-side review, Aura-adjacent: consistent
 
 Already decided elsewhere (not re-asked): Axon voice +
 shared speech conversion / API no-AI / Brains all thinking, in
-text (2026-12-14); lip-sync audio-derived from received PCM,
-with no Brains metadata stream (§11.1); hello
-`apikey + userid`, bye type 6 empty; PCM 16000; movement
-authority in Axon, nearby-only updates; rooms hard audio
-boundaries; gain per recipient in Axon; coding style (§5.3);
-build order API → Axon → Brains → Womb → Aura.
+text (2026-12-14); hello `apikey + userid`, bye type 6 empty;
+PCM 16000; movement authority in Axon, nearby-only updates;
+rooms hard audio boundaries; gain per recipient in Axon;
+coding style (§5.3); build order API → Axon → Brains → Womb →
+Aura.
 
-Open, in the order they block Aura steps. Each has a proposal
-so "ok" is enough.
+**Decided by Dirk on 2026-12-14** (decision round, items
+26–33 and 45–48 in `yvonta-decisions-all.md`; applied in the
+sections named):
 
-1. **Join mechanism** (§6.2, §7.2): API join call returning
-   Axon endpoint + context (proposal), vs resolve-returns-world
-   only. Blocks persona selection beyond the default clone.
-   Dirk:
-2. **`userid` issuance + pairing** (§3.2): login-then-issue
-   first, pairing code/QR second (proposal); registration in
-   Aura or website-only (proposal: website-only v1).
-   Dirk:
-4. **PTT vs VAD defaults** (§10.1): PTT Linux, VAD Android,
-   both switchable (proposal). Dirk:
-5. **Echo strategy** (§10.4): headphones prompt + ducking +
-   half-duplex fallback first; AEC library only if measured
-   necessary (proposal). Dirk:
-6. **Absent clone presentation** (§11.4): not rendered in
-   one-to-one ("away" screen), not spawned in worlds
-   (proposal). Dirk:
-7. **Home screen shape** (§3.3): People + Places sections, one
-   screen (proposal); first-run single-clone shortcut.
-   Dirk:
-8. **Shell vs Womb body choice** (§7.2): recorded on clone
-   record, local override in settings (proposal). Dirk:
-9. **Avatar identity carrier in worlds** (§8.2): Axon control
-   package relays avatar reference (proposal) vs API fetch.
-   Dirk:
-10. **Control package types 7+** (§6.1): welcome/error/state/
-    recording-indicator JSON shapes, agreed with Axon/EgoLink/
-    Brains. Blocks welcome handling. Dirk:
-11. **Chat sub-header** (§6.5): fixed speaker sub-header +
-    UTF-8 (proposal) vs JSON. Dirk:
-12. **Frame padding** (§6): send exact length, accept padded
-    (proposal). Dirk:
-13. **Android background behaviour** (§13): mute + keep socket
-    short-term, bye after timeout (proposal). Dirk:
-14. **Secure storage fallback on Linux** (§9.2): libsecret,
-    else `0600` file (proposal). Biometric unlock on Android:
-    setting, off by default (proposal). Dirk:
-15. **Cache budget** (§8.3): 512 MB LRU, clear-cache in
-    settings (proposal). Dirk:
-16. **Camera** (§12): third-person world camera v1,
-    first-person later (proposal). Dirk:
-17. **Credits in Aura** (§14): display state/balance only, no
-    purchase in v1 (proposal). Dirk:
-18. **Visitor consent notice** (§15.3): one-time plain notice
-    entering a remembering-clone world (proposal). Dirk:
-19. **`lcusrelay` role** (§5.2): keep isolated as-is, or define
-    its product place in Aura. Dirk:
-20. **State-module naming** (§4): keep existing names incl.
-    `statetycho` (proposal) vs rename to product states.
-    Dirk:
+1. **Join mechanism** (§6.2, §7): API join call — Aura asks
+   the Yvonta API to join a world; the API returns the Axon
+   endpoint + context (who you are, where you spawn); Aura
+   then connects to Axon and says hello (`apikey + userid`).
+2. **`userid` issuance + pairing** (§3.2): simple first —
+   login-then-issue (the API issues a `userid` to the
+   logged-in device); registration website-only in v1; pairing
+   code/QR later.
+3. **Lip-sync source** (§11.1): audio-derived in Aura for all
+   speakers in v1 (for clones, from the TTS audio Axon sends);
+   viseme metadata from Brains is an optional later extra only.
+4. **Talk defaults** (§10.1): push-to-talk on Linux,
+   voice-activity (VAD) on Android, both switchable.
+5. **Echo strategy** (§10.4): headphones prompt, ducking and
+   half-duplex fallback stay as supporting measures — and
+   **AEC is necessary**, not an optional later extra.
+6. **Absent clone** (§11.4): "dan is hij er gewoon niet" — an
+   absent clone is simply not there. No stand-in, no empty
+   puppet, no fake one-to-one rendering; an "away" indication
+   in the people list is fine.
+7. **Avatar carrier in worlds** (§8.2): Axon relays the avatar
+   reference in a control package (types 7+, JSON); Aura
+   downloads the GLB from Womb. A participant with **no body
+   appears as a ghost** ("spook") — Dirk's choice over an angel
+   or a standard shell puppet. Body choice is recorded on the
+   clone record, with a local override.
+8. **Control package types 7+** (§6.1): welcome/error/presence/
+   speaking-state/recording-indicator payloads are JSON on new
+   packet types from 7, shared by Aura, EgoLink and Brains;
+   audio and movement stay binary.
+9. **Aura details package** (§6.5, §9.2, §13, §8.3, §12):
+   fixed speaker sub-header + UTF-8 chat; send exact frame
+   lengths, accept padded; Android mute + keep the socket
+   briefly then a clean bye; credentials in libsecret on
+   Linux, else a `0600` file; biometric unlock off by default;
+   512 MB LRU cache for avatars/wearables; third-person camera
+   in v1. **Exception: credits display in Aura is removed
+   entirely** — no balance display, no credits UI, no purchase
+   (§7.2, §14).
+10. **Remembering-clone notice** (§15.3): the one-time short
+    notice when entering a world whose clones remember
+    conversations **stays** — "the clones here remember
+    conversations, like people do".
+11. **Aura cleanup** (§5.2, §19): `lcusrelay` is **removed**
+    (it was needed for a demo that has already happened);
+    `statetycho` is **renamed to `stateclone`** everywhere,
+    including the known-bug list.
+12. **Birth** (§1.2, §5.2, §18): Birth is incorporated into
+    Aura as a UI made in C — the character-creator function
+    becomes part of Aura itself. The standalone JavaScript web
+    app does not grow.
+
+Still open:
+
+13. **Home screen shape** (§3.3): People + Places sections,
+    one screen (proposal); first-run single-clone shortcut
+    (§3.1). Dirk:
+14. A few small inline proposals remain open where marked
+    **[DECISION]** in the text (FFT prominence §3.7, protocol
+    version policy §6.2, muted-state signalling §10.1, stereo
+    panning §10.3, multiple accounts §9.3, wardrobe timing
+    §8.4, performance numbers §12, colour/contrast themes
+    §15.2). None of them blocks the steps above. Dirk:
 
 ---
 
@@ -1544,7 +1640,7 @@ so "ok" is enough.
 
 | Claim | Status | Source |
 |---|---|---|
-| Aura is public C/raylib client, Linux + Android, FFT, vowel lip-sync, subtitles, `lcusrelay`, `.deb` + `/etc/yvonta/aura.conf` | Proven | Public repo README/root, checked 2026-12-13 |
+| Aura is public C/raylib client, Linux + Android, FFT, vowel lip-sync, subtitles, `lcusrelay`, `.deb` + `/etc/yvonta/aura.conf` | Proven | Public repo README/root, checked 2026-12-13 (`lcusrelay` removed by Dirk's 2026-12-14 decision, §5.2) |
 | Clones `clonedeus`/`clonesanta`, `clonemanager.c` birth/die/live/`apperence` callbacks | Proven | Earlier code review |
 | Buspackage types 1 chat, 2 PCM, 3 endstream, 4 movement, 5 hello; hello `apikey[128]+creatureid[128]` | Proven | Earlier review; `axon-design.md` §2.2 |
 | `SENDHELLO` ordering bug, empty hardcoded credentials, hello never sent | Proven | Earlier review; `axon-design.md` §2.2 |
@@ -1559,7 +1655,8 @@ so "ok" is enough.
 | Welcome/control packages type 7+, speaker sub-headers, state packages | Proposed here / Axon design | §6; `axon-design.md` §10 |
 | Clone speech reaching Aura as Axon TTS of Brains text; human STT done once in Axon; no PCM or metadata from Brains | Designed (Dirk, 2026-12-14) | §3.4, §6.4–§6.5, §11.1 |
 | Screens, states, UX flows, settings, accessibility | Proposed here | §3–§4, §15 |
-| Secure-storage backends, Android lifecycle, echo strategy, cache budget | Proposed here | §9, §13, §10.4, §8.3 |
+| Secure-storage backends, Android lifecycle, talk defaults, cache budget, camera, chat sub-header, frame padding | Decided (Dirk, 2026-12-14) | §9, §13, §10.1, §8.3, §12, §6.5, §6 |
+| AEC necessary in Aura; absent clone simply not rendered/spawned; no-body participant renders as a ghost; Birth character creator becomes an in-Aura C UI; credits never displayed in Aura | Decided (Dirk, 2026-12-14) | §10.4, §11.4, §8.2, §5.2, §7.2 |
 | Aura README architecture sentences | Stale (pre-split) | §2.1; fix in §19 #9 |
 
 ## Appendix B — Sources

@@ -15,13 +15,46 @@
 > are unchanged. The literal goal is unchanged: clones as real copies
 > with humanlike feelings is Dirk's goal (§1, Appendix A).
 
+> **Revision note — 2026-12-14 (Dirk's decision round, items 1–33
+> and 45–48 in `yvonta-decisions-all.md`).** Decided and applied
+> throughout this document: **clone memory is the clone's own** —
+> the clone/Brains keeps its own history itself, remembers who it
+> talked to and when, learns from previous conversations, and
+> this **cannot be turned off**, like people (§9). There is no
+> "don't remember this visit" option, no memory opt-out, no
+> 90-day transcript retention, no quiet-room transcript-off as a
+> memory rule; memory is **Brains-local, not an API record** (the
+> API datamodel drops the `memories`/`transcripts` tables,
+> 12 → 10), and there is no memory write-back to the API.
+> **Clone-to-clone conversation costs LLM/text only** (TTS only
+> when a human hears it), is on with a small hourly budget,
+> living room only; autonomy defaults are responsive / social in
+> family-home shared rooms / silent at night. **Speech:** only
+> humans need audio; Axon transcribes each human once and
+> delivers text (partials stream to Brains too); Axon
+> synthesises a clone's voice once only when a human hears it.
+> A participant with **no body appears as a ghost**; an **absent
+> clone is simply not there**. **Credits/economy:** family
+> subscription first with Yvonta as maintainer (families don't
+> see credits); insufficient credits = the clone finishes its
+> turn, one neutral line, then quiet/rest, never a sales line to
+> visitors. Cloud consent default is `ownhardwareonly`;
+> Grok/ElevenLabs are only for testing or GPU-less machines,
+> never load-based spill. Items 34–38 (first world/MVP client,
+> created-after-death policy, children, world time, legal
+> review) **remain open** — §19 items 1–4, 10 and 12 here — and
+> are not decided, softened or closed by this round.
+
 **Project:** Afterlife worlds on the Yvonta ecosystem
 **Status:** Design for review — Dirk reads, fine-tunes, decides before developing
 **Date:** 2026-12-13
 **Companion documents:** `axon-design.md` (Axon voice server, Brains AI,
 worlds/rooms/realities), `yvonta-api-design.md` (Yvonta API as it really
 exists, reverse-engineered from EgoLink), `yvonta-api-datamodel.md`
-(MariaDB model, 12 tables), `axon-decisions.md` (open decisions sorted by
+(MariaDB model — 12 tables as designed 2026-12-13, reduced to
+**10 tables** by the 2026-12-14 memory decision: the `memories`
+and `transcripts` tables are dropped, because a clone's memory
+is Brains-local, §9), `axon-decisions.md` (open decisions sorted by
 when they block).
 **Public repos checked read-only 2026-12-13:** `Yvonta/afterlife`,
 `Yvonta/persona-cloning`, `Yvonta/documentation`, `Yvonta/brains`
@@ -55,10 +88,15 @@ document infers is separated in Appendix A.
 >   **text** with Axon: it receives transcripts of human speech and
 >   sends clone replies as text. It does not run Whisper/Chatterbox for
 >   normal Axon conversations and does not send PCM normally. It calls
->   Cortex directly for LLM, spills to Grok/ElevenLabs backup by local
->   load (consent permitting), holds the LLM provider keys, fetches
+>   Cortex directly for LLM (no load-based spill — see the
+>   provider-routing correction at the end of this bullet), holds
+>   the LLM provider keys, fetches
 >   clone data from the Yvonta API, assembles prompts itself, and
->   reports LLM usage metering to the API.
+>   reports LLM usage metering to the API. Provider routing
+>   (corrected 2026-12-14): Cortex on the GPU machine is the
+>   route; Grok/ElevenLabs are **only for testing, or for a
+>   machine deployed without a GPU** — never a load-based
+>   backup or spill.
 > - **Womb** makes the body: rigged avatar GLB plus wearables
 >   (hair/clothing/shoes/glasses) from a photo. The API stores only the
 >   avatar reference (`wombavatarid`, `avatarurl`, `wearables`); GLBs are
@@ -83,7 +121,8 @@ document infers is separated in Appendix A.
 **Afterlife is a place, not a chat window.** Clones of people — deceased
 and living — live as residents in 3D worlds: a family home, a village, a
 memorial garden. A clone has a body (Womb), a voice, a personality and
-memories (stored in the Yvonta API, run by Brains), a home in a world,
+memories (its own, kept by its brain in Brains — not stored in
+the Yvonta API, §9), a home in a world,
 neighbours, a daily rhythm. Living people visit: they walk in as
 themselves, find grandmother in her garden or at her kitchen table, and
 talk with her clone — by voice, standing next to her, while other clones
@@ -109,7 +148,8 @@ app, `axon-design.md` §1):
    visitors can witness and join. This is the heart of the afterlife
    idea and also its main cost and safety problem (§4, §14).
 3. **Continuity.** The clone remembers visits, anniversaries, who came,
-   what was said (within consent and retention, §9). The world changes
+   what was said — it keeps its own history and cannot be made to
+   forget on request, like a person (§9). The world changes
    slowly: seasons, events, a new bench in the garden. Grief needs
    continuity more than novelty.
 
@@ -132,7 +172,7 @@ What Afterlife is **not**:
 |---|---|---|
 | **A living person preparing** | "When I am gone, my children can still visit me." | Create their own clone while alive, with their own consent, stories, voice, photo; choose its world and steward (§6). |
 | **A bereaved family** | To hear mother's voice again, tell her about the grandchild, gather on her birthday. | A family world where her clone resides; visits, rituals, anniversaries (§5, §12). |
-| **A steward** (the family member who tends the clone) | Control: who may visit, what the clone may say/remember, pause or end it. | Steward rights in the API, exercised through the app, enforced by Brains/Axon (§7). |
+| **A steward** (the family member who tends the clone) | Control: who may visit, what the clone may say, pause or end it — not what it remembers (§9). | Steward rights in the API, exercised through the app, enforced by Brains/Axon (§7). |
 | **A visitor** (grandchild, friend) | A gentle, understandable visit; no tech skill needed. | Walk in, talk, leave when ready; clear honesty about what a clone is (§5, §15). |
 | **A maintainer/developer** | Build an afterlife-like app on Yvonta: a funeral home's memorial world, a village for a community, a historical figure's house. | Worlds/clones/credits via the Yvonta API; their app is the maintainer and pays (§10). |
 | **Dirk himself / Yvonta as first maintainer** | Prove it with real people he knows, on his own hardware. | The MVP (§17): one family home, a few clones, Brains on the local Cortex machine. |
@@ -186,12 +226,15 @@ Afterlife is the product that makes it matter:
   load scales by adding Axon processes; AI load scales separately by
   adding Brains machines; the two never mix (`axon-design.md` §9.1).
 
-**The resident-clone consequence, stated plainly:** a resident clone
-exists in exactly one reality at a time (consistency rule,
-`axon-design.md` §8.6, §9.1). For a family home with one reality that
-is invisible. For a public village with five realities, grandmother can
-only stand in one of them — visitors in the other four do not meet her.
-That is not a bug to hide; it shapes the product:
+**The resident-clone consequence, stated plainly:** within one
+world, a resident clone's copy exists in exactly one reality at a
+time (consistency rule, `axon-design.md` §8.6, §9.1). A clone
+**can** have multiple copies — one in each of different worlds
+or realities (decided 2026-12-14) — but never two copies in the
+same world. For a family home with one reality that is
+invisible. For a public village with five realities, grandmother
+can only stand in one of them — visitors in the other four do not
+meet her. That is not a bug to hide; it shapes the product:
 
 - **Private/family worlds: one reality, always.** Small membership,
   capacity is a non-issue, the clone is simply *there*. This is the
@@ -233,9 +276,7 @@ all keys lowercase, every field optional with safe defaults:
   "presence": { "movement": "walk", "personalspacem": 0.8,
                 "nearbyradiusm": 30, "hearingradiusm": 20,
                 "seeacrossrooms": true },
-  "memory": { "clonesremembervisitors": true,
-              "ownercanreadtranscripts": true,
-              "transcriptretentiondays": 90 },
+  "memory": { "note": "clones remember conversations like people do; this cannot be turned off, so there are no memory settings here" },
   "afterlife": {
     "kind": "familyhome",
     "residentsallowed": true,
@@ -255,12 +296,13 @@ Rule families and who enforces them:
 | Presence/audio | radii, movement mode, personal space, see-across-rooms | Axon live (§7.2–7.3 of Axon design) |
 | Behaviour | `cloneautonomy`, chatter budget, group size, turn timeout | Brains (§4) |
 | Content | family-friendly, languages, topics a world forbids | Brains prompt + output care (§8) |
-| Memory/privacy | remember visitors, transcript access/retention | API policy + Brains write-back (§9) |
+| Memory/privacy | — (no settings: a clone's memory is its own and cannot be turned off, §9) | Brains-local only; nothing is written back to the API |
 | Afterlife | kind, residents, quiet rooms, visiting hours, events | API (records) + Brains (behaviour) + clients (presentation) |
 
 **Safe defaults are the design.** A new world defaults to
 `visibility=invite`, `cloneautonomy=responsive`, no idle chatter,
-family-friendly, transcripts private to stewards. Opening a world up is
+family-friendly. (Memory is not a world default at all: it cannot
+be set, §9.) Opening a world up is
 a series of explicit choices by its owner, each written to `log`
 (datamodel §3.8). A world rule can only *restrict* what a clone's own
 consent allows, never widen it: if a clone is `ownhardwareonly`, no
@@ -328,16 +370,17 @@ authoritative position every tick — a clone hears exactly its hearing
 set, no eavesdropping on the next room, by construction.
 
 Afterlife room vocabulary — product meaning on top of map rooms. A room
-`key` is stable and appears in transcripts (`transcripts.roomkey`), so
+`key` is stable and appears in the clone's own conversation
+history in Brains (which notes where a conversation happened), so
 keys are chosen once and kept:
 
 | Place | Map shape | Audio | Product behaviour |
 |---|---|---|---|
-| **Home room** (clone's own room) | room, door | hard | The clone's private space. Visitors knock/enter only if the clone's steward rules allow; clone rests here at night (§4.2). Presence across the wall: see-but-not-hear **[DECISION]** (Axon §7.3). |
+| **Home room** (clone's own room) | room, door | hard | The clone's private space. Visitors knock/enter only if the clone's steward rules allow; clone rests here at night (§4.2). Presence across the wall: see-but-not-hear (decided with the Axon movement numbers, 2026-12-14). |
 | **Living room / kitchen** | room, doors | hard, leak at doors | The social heart: family gathers, clones join. Group conversation, events (§12). |
 | **Garden** | outdoors + zones | distance gain | Wandering, benches, clone-to-clone meetings. Zones lower gain near memorial places. |
 | **Memorial place** | zone or small room | quiet zone | A stone, a tree, photos (render asset). Clones and visitors speak softly — zone gain cap; no chatter initiated by clones here. |
-| **Quiet room / chapel** | room | hard + `quietrooms` rule | No clone-initiated speech, no events, transcripts off by default **[DECISION]**. For prayer, silence, a hard conversation. |
+| **Quiet room / chapel** | room | hard + `quietrooms` rule | No clone-initiated speech, no events. For prayer, silence, a hard conversation. (Quiet is a behaviour rule, not a memory rule: what is said here is remembered by the clone like anything else — memory cannot be turned off, §9.) |
 | **Visitor entry** | spawn kind `visitor` | — | Where visitors arrive: a gate/hall, never inside a clone's home room. First thing seen is the world, not a face (§5). |
 | **Clone spawn / rest place** | spawn kind `clone` | — | Where a resident appears when its brain starts, and returns to rest. |
 
@@ -387,10 +430,10 @@ steward, never raised above the world level:
 
 ### 4.2 A day in the life (proposed rhythm)
 
-Residents follow a **schedule**, authored as world/clone data (proposal:
-`personavars` or a `schedule` object in world rules / clone row JSON —
-**[DECISION]** where it lives; recommendation: clone-level JSON with
-world defaults, since grandmother's rhythm is hers). Brains executes it
+Residents follow a **schedule**, authored as a `schedule` JSON
+object on the clone row (schema addition decided 2026-12-14),
+with world defaults underneath — grandmother's rhythm is hers.
+Brains executes it
 as movement intent + state; Axon integrates movement authoritatively.
 
 - **Morning:** clone leaves its home room, goes to kitchen/garden,
@@ -439,9 +482,10 @@ nonsense. Rules (Brains arbitration, `axon-design.md` §8.3):
   clones rest quietly. Nobody pays for clones talking to an empty room
   beyond what the world owner explicitly budgeted.
 - **Relationships, not just proximity.** Pairing prefers clones with a
-  relationship memory (spouses, friends, neighbours) — stored as
-  `memories.kind=relationship` — over random pairs. A clone does not
-  confide in a stranger clone what it would not say to a visitor.
+  relationship memory (spouses, friends, neighbours) — kept in the
+  clone's own Brains-local memory (§9) — over random pairs. A clone
+  does not confide in a stranger clone what it would not say to a
+  visitor.
 - **Witnessable, not performative.** A visitor in the hearing set hears
   clone-to-clone talk at distance volume like any conversation: Axon
   TTS is triggered by that human presence/audience, once per utterance,
@@ -449,10 +493,11 @@ nonsense. Rules (Brains arbitration, `axon-design.md` §8.3):
   the hearing set the same conversation stays silent text. Clones do
   not perform for an audience; if a visitor joins, the conversation
   naturally includes them.
-- **No clone-only secrets from stewards.** Clone-to-clone transcripts
-  follow the same retention/access policy as visits (§9). If a family
-  cannot bear to read it, the answer is turning chatter off, not
-  hiding it.
+- **No clone-only secrets switch.** Clone-to-clone conversations are
+  part of the clone's own history, like visits (§9): the clone
+  remembers them, and there is no transcript store for stewards to
+  read or hide. If a family cannot bear clones talking among
+  themselves, the answer is turning chatter off, not hiding it.
 
 ### 4.4 Presence states a visitor can read
 
@@ -463,7 +508,11 @@ waking gently or not at all per steward rule), **away** (brain offline
 — machine off, credits out, paused by steward; the clone is simply not
 there, and the client says so plainly, §15), **quiet** (present, not
 initiating). A clone must never fake presence: no idle animation
-pretending a brain is home when it is not.
+pretending a brain is home when it is not. And a participant —
+visitor or clone — who has **no body** appears as a **ghost**
+("spook", decided 2026-12-14), never as a standard shell puppet;
+that is a body choice, separate from presence: an absent clone is
+not a ghost either, it is simply not there.
 
 ---
 
@@ -480,8 +529,9 @@ product requirements on whichever client ships first.
 2. **Before entering — the honest threshold.** One calm screen, in plain
    language: whose world this is, which clones live there, that clones
    are AI recreations made from photos/voice/stories, that they are not
-   the person, that conversations may be transcribed/remembered (and
-   how to choose otherwise), and that leaving is always one tap. This
+   the person, that the clones remember conversations — like people
+   do, and that this cannot be switched off — and that leaving is
+   always one tap. This
    screen is consent (§13) and grief care (§15) in one. It is shown
    first visit in full, briefly after.
 3. **Arrival.** Spawn at the visitor entry (gate/hall), not face-to-face
@@ -518,8 +568,9 @@ product requirements on whichever client ships first.
    visitor back (§15). After leaving: an optional quiet page — what was
    remembered (if anything), a photo of the garden, nothing that
    gamifies grief.
-9. **Returning.** The clone may remember the last visit ("you told me
-   about the exam — how did it go?") if memory consent allows (§9).
+9. **Returning.** The clone remembers the last visit ("you told me
+   about the exam — how did it go?") — remembering is what clones
+   do; it cannot be turned off (§9).
    Recognition is warm; surveillance is not. The clone never reveals
    what another visitor said in private.
 
@@ -544,7 +595,7 @@ residence, consent depth, and stewardship.
 |---|---|---|
 | Photo(s) | Womb avatar GLB + wearables selection | One good frontal photo minimum; side photos improve likeness. Hair/clothing/shoes/glasses as wearables, changeable later — grandmother can wear her Sunday dress on her birthday (§12). |
 | Voice sample(s) | `voiceid` / `voicesampleref`, mapped for Axon's TTS to a Chatterbox sample or ElevenLabs voice; Axon receives these fields at user resolve (§16) | Minutes of clean speech ideal; old recordings, voicemails, videos usable with lower quality, stated honestly. Voice cloning consent is the sharpest consent there is (§6.2). |
-| Stories, letters, messages, interviews | `roletext` + `personavars` + seed `memories` | Guided interview while alive is the gold standard: life story, family, humour, faith, phrases, what they want said and never said. Family-contributed memories are attributed (who told this) so the clone can say "your mother told me…" honestly. |
+| Stories, letters, messages, interviews | `roletext` + `personavars` + seed life memory (layer 1, §9) | Guided interview while alive is the gold standard: life story, family, humour, faith, phrases, what they want said and never said. Family-contributed memories are attributed (who told this) so the clone can say "your mother told me…" honestly. |
 | Facts | structured `personavars` | Names, dates, relationships, places, languages. Facts the clone must not invent: if it does not know, it says so (§15). |
 | Wishes | consent + stewardship record (§6.2, §7) | Who may visit, topics off-limits, cloud or own-hardware-only, what happens when the steward dies, when the clone should end. |
 
@@ -559,13 +610,16 @@ to be modest about what it knows.
 The person creates (or co-creates) their own clone:
 
 - **Explicit, granular consent**, recorded in the API (clone row flags +
-  `log` audit; proposal: a `consent` JSON on the clone row for the
-  granular record — **[DECISION]** flags-only vs. JSON record,
-  recommendation: JSON, consent has shape): body/face, voice, stories,
+  `log` audit; the granular record is a `consent` JSON on the
+  clone row — decided 2026-12-14: JSON, consent has shape):
+  body/face, voice, stories,
   residence in which worlds, who may visit, clone-to-clone social life,
-  memory of visits, cloud routing (`consentcloud`:
+  cloud routing (`consentcloud`:
   `allow`/`ownhardwareonly`), recording (`consentrecording`), and
-  end-of-life instructions for the clone itself.
+  end-of-life instructions for the clone itself. One thing is
+  **not** a consent item: the clone's memory of visits. A clone
+  remembers who it talked to, like a person; that cannot be
+  consented away or switched off (§9).
 - **Named steward(s)** who take over after death (§7), and a successor
   if the steward dies or resigns.
 - **Revocable while alive, at any time, completely** — pause, restrict,
@@ -626,7 +680,7 @@ one-home-only in v1 (recommendation: yes).
 | Permission | May |
 |---|---|
 | `visit` | Enter the clone's world/room and talk (also via world membership). |
-| `tend` | Schedule, clothing/wearables, room, events, memory review, visitor list. |
+| `tend` | Schedule, clothing/wearables, room, events, visitor list, correction of the clone's life material (facts/stories, §9). Not the clone's conversation memory — that is the clone's own and is not reviewable via the API (§9). |
 | `edit` | Persona/stories/voice material, consent flags within the person's recorded wishes, autonomy ceiling. |
 | `admin` | Pause/resume the clone, export, delete, appoint successor steward. The creator-while-alive holds this; after death, the named steward. |
 
@@ -652,17 +706,22 @@ plus failed contact attempts).
 - **Pause:** brain stops, clone absent from world, data kept. One tap,
   reversible. For family disputes, holidays, "we need a break from
   this" — pausing must be emotionally easy, never punished.
-- **Restrict:** fewer visitors, lower autonomy, no memory, quiet room
+- **Restrict:** fewer visitors, lower autonomy, quiet room
   only, visiting hours. Restriction is the normal tool; deletion is
-  the last.
-- **Export:** the steward can export everything: clone row, persona,
-  memories, transcripts (per retention), avatar reference/GLB via Womb,
+  the last. (Memory is not a restriction lever: a clone's memory
+  cannot be switched off, §9.)
+- **Export:** the steward can export everything the API holds:
+  clone row, persona/life material, avatar reference/GLB via Womb,
   voice sample reference, consent record, in open formats (JSON + GLB
-  + audio). Export is a right, not a retention lever; it must work
+  + audio). The clone's conversation memory lives in Brains, not
+  the API (§9); exporting it, if offered at all, is a Brains
+  function, not an API record export. Export is a right, not a
+  retention lever; it must work
   while subscribed and for a grace period after cancellation
   **[DECISION]** length.
 - **Delete:** full deletion — clone row soft-deleted then hard-purged,
-  memories/transcripts deleted, avatar/voice files deleted at
+  the clone's Brains-local memory and history deleted with its
+  brain, avatar/voice files deleted at
   Womb/Brains, `userid` revoked, world membership removed. Ledger rows
   survive (they are financial records, `creditledger` is append-only)
   but carry no clone content. Deletion is confirmed in plain language,
@@ -687,10 +746,10 @@ public platform's. Design for the bad cases explicitly:
 |---|---|
 | Clone of a living person without consent (ex-partner, stalker, impersonation) | Creation requires the person's own consent or §6.3 steward attestation; living-person clones are verified with the person where possible; takedown on the person's demand, fast, no debate; repeat offenders banned as maintainers/users. |
 | Clone used to extract money/secrets ("grandma, what's the bank code", clone "asking" family for money) | Persona instruction + Brains output care: clones never ask for money, codes, or credentials, and deflect questions seeking them; visitors warned at threshold (§5) that a clone asking for money is a malfunction to report. |
-| Visitor harassing a clone / family member in-world | World owner/steward can remove/ban (`worldmembers.role=banned`), mute, close visiting; report button in client; transcripts (where consented) available to stewards for review. |
-| Clone saying harmful/wrong things (invented memories, defamation of living people, medical/legal advice as the deceased) | Grounding: clone speaks from its material, says "I don't know" beyond it; sensitive-topic rules in persona; steward memory review/correction (§9); content rules per world; a clone never gives professional advice in the person's voice. |
+| Visitor harassing a clone / family member in-world | World owner/steward can remove/ban (`worldmembers.role=banned`), mute, close visiting; report button in client; the audit `log` and the participants' own accounts support review — there is no API transcript store for stewards to read (§9). |
+| Clone saying harmful/wrong things (invented memories, defamation of living people, medical/legal advice as the deceased) | Grounding: clone speaks from its material, says "I don't know" beyond it; sensitive-topic rules in persona; steward correction of the clone's life material (§9); content rules per world; a clone never gives professional advice in the person's voice. |
 | Sexual/romantic use of a deceased person's clone | Refused by design: persona-level refusal, world rules cannot enable it, public worlds stricter. A living person's own clone for themselves is their business within law and platform rules **[DECISION]** where the line sits. |
-| Children in worlds | `minage` world rule; child visitors only in family worlds with a guardian member present **[DECISION]** exact rule; clones never initiate private conversation with a child visitor; shorter memory retention (Axon decisions entry 17). No resident clones *of* children in public worlds, ever (§6.3). |
+| Children in worlds | `minage` world rule; child visitors only in family worlds with a guardian member present **[DECISION]** exact rule; clones never initiate private conversation with a child visitor. (No "shorter memory retention" lever exists: a clone's memory cannot be tuned or turned off, §9.) No resident clones *of* children in public worlds, ever (§6.3). |
 | Grief exploitation by operators (dark patterns, upselling at vulnerable moments) | Product rules in §15 bind Yvonta and, via maintainer terms, developers: no engagement mechanics, honest pricing, easy pause/cancel/export. |
 | Impersonation via stolen clone `userid` (someone logs in *as* grandmother) | `userid` security design (128-bit random, hashed `userhash`, scoped by `apitokenid`, revocable, never logged, hello rate-limiting — API design §2.4); duplicate-hello refusal; steward alert on unusual brain logins. |
 | Public-world harassment, hate, spam | Operator moderation is a precondition for public worlds: report/block, human review queue, banned enforcement at resolve, rate limits. No public world without a named moderator. |
@@ -707,52 +766,94 @@ a wrongly paused clone is recoverable, a wrongly running one is not).
 ## 9. Persistence and memory
 
 What a clone remembers is what makes it *her* — and what makes it
-dangerous. Storage already designed: `memories` (kind
-`fact`/`event`/`preference`/`relationship`/`summary`, `importance`,
-`aboutuserid`, `expiresat`) and `transcripts` (speaker, world,
-`roomkey`, text, `spokenat`, `expiresat`), written by Brains, stored by
-the API, recalled by Brains for prompt assembly (datamodel §3.4, Axon
-design §8.4). Afterlife policy on top:
+dangerous. **Decided by Dirk, 2026-12-14, and it works differently
+from the 2026-12-13 proposal:** the clone — Brains — **keeps its
+own history itself**. It remembers who it talked to and when, and
+it learns from previous conversations. That **cannot be turned
+off**; it cannot be with people either. Consequences, applied
+throughout this document:
+
+- **Memory is Brains-local, not an API record.** There is no
+  memory write-back to the Yvonta API, and the API datamodel
+  drops the `memories` and `transcripts` tables (12 → 10 tables).
+  The API holds accounts, clone records (persona/life material),
+  worlds and credits — never what a clone remembers.
+- **No opt-outs.** There is no "don't remember this visit"
+  option, no memory opt-out for visitors, no quiet-room
+  transcript-off as a memory rule, and no transcript retention
+  period (the proposed 90-day default is gone). A visitor who
+  does not want to be remembered has the same remedy as with a
+  person: not visiting, or asking — and the clone, like a
+  person, may still remember.
+- **Forgetting is humanlike, not administered.** A clone's own
+  memory summarises and fades over time the way Brains models
+  memory — that is a property of the clone, not a setting a
+  visitor, steward or world rule can invoke, schedule or delete
+  through. Nobody holds a delete button for another mind's
+  memories; deleting the clone itself deletes its memory with
+  it (§7.2).
 
 ### 9.1 Three layers of memory
 
-1. **Life memory** — the person's own material (§6.1): stories, facts,
-   relationships. Curated by person/steward, attributed, effectively
-   permanent until edited/deleted. The clone's identity.
+1. **Life memory** — the person's own material (§6.1): stories,
+   facts, relationships. This is creation material on the clone
+   record, curated by person/steward, attributed, effectively
+   permanent until edited. The clone's identity. (This layer is
+   a record because it was *given* to the clone; it is not
+   memory the clone formed.)
 2. **World memory** — life since residence: visits, events,
-   clone-to-clone meetings, anniversaries. Extracted by Brains into
-   `memories`, importance-ranked, summarized over time. This is how
-   grandmother knows the grandchild visited last Sunday.
-3. **Conversation memory** — the live history window in Brains plus
-   `transcripts` under retention. Raw, sensitive, shortest-lived.
+   clone-to-clone meetings, anniversaries. Formed and kept by
+   Brains, locally: importance-ranked, summarised over time by
+   the clone's own memory processes. This is how grandmother
+   knows the grandchild visited last Sunday. Not stored in the
+   API, not written back.
+3. **Conversation memory** — the clone's own history of who it
+   talked to, when, and what was said. Brains-local, the rawest
+   and most sensitive layer, and — like a person's — not
+   erasable on request.
 
 ### 9.2 Rules
 
-- **Consent gates each layer.** `consentrecording` on the clone;
-  visitor consent at the threshold (§5); world `memory` rules. No
-  consent = the conversation happens and is forgotten, like a real
-  visit. A visitor can always choose "don't remember this visit".
-- **Private stays private.** What visitor A told the clone in a closed
-  room is not repeated to visitor B, and not to other clones, unless A
-  said it may be shared. Memory extraction tags provenance
-  (`aboutuserid`, room, participants); recall respects it. This is the
-  single hardest Brains correctness requirement — test it like security.
-- **Forgetting is designed.** Transcripts expire (world rule,
-  proposal default 90 days); low-importance world memories decay or
-  summarize; the clone can honestly say "I don't remember exactly".
-  Perfect recall is uncanny and unsafe; human-like forgetting is a
-  feature. **[DECISION]** defaults per layer.
-- **Steward review and correction.** Stewards can read memories (and
-  transcripts where policy allows), delete a memory, correct a fact.
-  Corrections are attributed and logged; the clone does not gaslight
-  the family about what it was told.
-- **The visitor's own data.** A visitor can ask what the clone
-  remembers about them (`aboutuserid`) and have it deleted — data
-  subject rights, implemented as API endpoints, not email requests.
-- **Death of memory with the clone.** Export/delete per §7.2. No
-  training of shared models on clone material, ever — stated in terms,
-  true in architecture (Cortex local; cloud spill is inference, not
-  training, and only with `consentcloud=allow`).
+- **Memory cannot be turned off.** Not per visit, not per
+  visitor, not per room, not per world. Clients and the
+  threshold screen (§5) say so plainly, once: the clones here
+  remember conversations, like people do.
+- **Private stays private.** What visitor A told the clone in a
+  closed room is not repeated to visitor B, and not to other
+  clones, unless A said it may be shared. The clone's recall
+  respects provenance (who said it, where, with whom present).
+  This is a behaviour rule about *telling*, not a deletion
+  mechanism — the clone still remembers. It is the single
+  hardest Brains correctness requirement — test it like
+  security.
+- **Forgetting is the clone's own.** Low-importance memories
+  fade or summarise as Brains' memory model does its work; the
+  clone can honestly say "I don't remember exactly". Perfect
+  recall is uncanny and unsafe; human-like forgetting is a
+  feature. But it is never a user/API-controlled deletion or
+  opt-out: no retention days, no decay settings in world rules,
+  no per-visitor erasure.
+- **Steward correction reaches life material, not memory.**
+  Stewards can correct a fact in the clone's life material
+  (§6.1, layer 1) — attributed and logged — so the clone stops
+  repeating a wrong fact it was *given*. What the clone itself
+  remembers of visits is not reviewable, editable or deletable
+  through the API, because it is not in the API.
+- **The visitor's own data — an honest tension.** A visitor
+  cannot ask what the clone remembers about them via an API
+  endpoint, and cannot have it deleted, because the memory is
+  the clone's own and cannot be turned off. This sits in real
+  tension with ordinary data-subject expectations; it is Dirk's
+  decided design (a clone that can be made to forget on request
+  is not the product), and it belongs on the legal-review list
+  (§19 item 12) before outside families — flagged here, not
+  smoothed over.
+- **Death of memory with the clone.** Delete (§7.2) deletes the
+  clone's Brains-local memory with the clone. No training of
+  shared models on clone material, ever — stated in terms, true
+  in architecture (Cortex local; cloud use is inference only,
+  only with `consentcloud=allow`, and only on the
+  testing/GPU-less route, §13).
 
 ---
 
@@ -781,8 +882,9 @@ set needs audio** (`route` `cortex` or `cloud`). Afterlife decides
    obscene. Fair-use bounds exist (chatter budget, autonomy ceiling per
    tier) and are stated as product limits, not surprise bills.
 2. **Developer/operator maintainer.** A funeral home, community, or app
-   developer holds the api key, buys credits (Mollie/Stripe,
-   `purchases` — provider/pricing **[DECISION]** in the datamodel),
+   developer holds the api key, buys credits (`purchases` — payment
+   decided 2026-12-14: **Mollie first (iDEAL)**, 1 credit = €0,01,
+   packs, no expiry, free sandbox test credits),
    and pays per usage for its worlds/clones. Their pricing to families
    is theirs, bound by the §15 honesty rules in maintainer terms.
 
@@ -809,8 +911,11 @@ audio if a human is present), stays present-but-quiet or
 rests, steward/maintainer notified through the API. In the subscription
 shape this should be unreachable in normal use — it is a safety brake,
 not a sales moment. A clone must never say "buy more credits to keep
-talking to me" to a grieving visitor. Ever. **[DECISION]** exact
-wind-down wording and whether the clone rests or stays silent-present.
+talking to me" to a grieving visitor. Ever. **Decided
+(2026-12-14):** the clone finishes its turn, says one neutral
+line, then goes quiet or rests (maintainer/world policy chooses
+quiet vs. rest); the exact wording is a copy detail, not an open
+design question.
 
 ### 10.3 Pricing honesty
 
@@ -912,7 +1017,10 @@ Privacy here is architecture first, policy second
   Human voice is transcribed only if a clone is in that hearing set and
   consent allows — Axon then transcribes the speaker **once**, keeps
   the speaker identity on the transcript, and delivers the text to every
-  clone in the hearing set; it is never transcribed per clone. Two
+  clone in the hearing set; it is never transcribed per clone.
+  Axon also streams **partial transcripts to Brains** while the
+  human is still speaking (decided 2026-12-14), so a clone can
+  start thinking sooner; the final transcript confirms the turn. Two
   family members talking in the kitchen with no clone present: no AI
   hears them, nothing is transcribed, no credits burn. A closed door is
   a privacy guarantee, not a metaphor.
@@ -921,31 +1029,41 @@ Privacy here is architecture first, policy second
   recording indicator, shape **[DECISION]** with Aura/EgoLink). The
   indicator is only as truthful as the brain; the guarantee is the
   hearing set itself.
-- **Cloud routing consent.** Clone data (prompt, conversation)
-  leaves to Grok only from Brains (LLM), only when local load
-  requires it, and only if `consentcloud=allow`. The clone's voice
-  sample is used by Axon's speech conversion under the same
-  `consentcloud` flag, which Axon receives at user resolve. `ownhardwareonly`
-  means Cortex on the local machine, however loaded — the clone waits
-  or rests rather than spill. Default **[DECISION]** (datamodel leaves
-  it open; recommendation for Afterlife: `ownhardwareonly` default,
-  cloud is opt-in by person/steward — this is grandmother's voice, not
-  a chatbot's). The visitor's voice in a spilled conversation is part
-  of that consent conversation at the threshold (§5).
+- **Cloud routing consent.** Default is **`ownhardwareonly`**
+  (decided 2026-12-14): cloud is opt-in by person/steward — this
+  is grandmother's voice, not a chatbot's. And the route itself
+  is narrow (corrected 2026-12-14): Grok/ElevenLabs are used
+  **only for testing, or when a machine without a GPU is
+  deployed** — never as extra capacity when local load is high.
+  Clone data (prompt, conversation) leaves to Grok only from
+  Brains (LLM) and only if `consentcloud=allow`. The clone's
+  voice sample is used by Axon's speech conversion under the
+  same `consentcloud` flag, which Axon receives at user resolve.
+  `ownhardwareonly` means Cortex on the local machine, however
+  loaded — the clone waits or rests rather than spill. The
+  visitor's voice in a cloud-routed conversation is part of that
+  consent conversation at the threshold (§5).
 - **Data minimization.** Axon stores nothing (no transcripts, no voice,
-  counts/latencies only). The API stores records under retention
-  (§9.2). Brains holds LLM provider keys and clone credentials server-side
+  counts/latencies only). The API stores records (accounts, worlds,
+  credits) — conversation memory is not an API record at all
+  (§9); it lives and dies with the clone's brain in Brains.
+  Brains holds LLM provider keys and clone credentials server-side
   (speech credentials, if any, sit with Axon's speech conversion),
   never logged; `userid` tokens hashed at rest (`userhash`), scoped,
   revocable. Avatar GLBs served by Womb/file service — signed vs.
-  unguessable URLs **[DECISION]** (recommendation: signed for
-  deceased-person clones).
+  unguessable URLs — **decided 2026-12-14: signed URLs**, Womb
+  serves directly (and the uploaded photo is not retained after
+  generation unless the user chooses to keep it).
 - **No secondary use.** Clone material is not sold, not used for ads,
   not trained on. Maintainer terms bind developers to the same.
   Analytics are aggregate and content-free.
-- **Rights implemented as endpoints:** export, delete, memory review,
-  visitor data deletion (§7.2, §9.2). A family should never need a
-  lawyer to get grandmother's data back.
+- **Rights implemented as endpoints:** export, delete, and
+  correction of the clone's life material (§7.2, §9.2). A family
+  should never need a lawyer to get grandmother's data back.
+  One deliberate exception, stated plainly: there is no endpoint
+  to read or delete what a clone *remembers* — that memory is
+  the clone's own and cannot be turned off (§9.2 flags the legal
+  tension for the §19 item 12 review).
 
 ---
 
@@ -954,7 +1072,9 @@ Privacy here is architecture first, policy second
 Three load problems, three homes (`axon-design.md` §9.1): presence/
 relay and **shared speech conversion** scale with Axon realities;
 clone minds (LLM) scale with Brains machines; inference scales with
-Cortex capacity + cloud spill. Afterlife's binding constraint is the
+Cortex capacity (cloud is not a load path — Grok/ElevenLabs only
+for testing or GPU-less machines, §13). Afterlife's binding
+constraint is the
 third: **a resident clone that talks to another clone costs text/LLM
 only; speech cost appears only when a human needs audio; a resident
 clone that rests costs almost nothing.** The whole scaling design
@@ -986,7 +1106,7 @@ before setting subscription tiers (§10.3).
 |---|---|---|---|
 | `awake` | connected, social/responsive | — | conversation only |
 | `dozing` | connected, silent, at rest place; no transcription or synthesis running for it | visitor enters room, or a human in its hearing set speaks (Axon starts transcribing that speaker once) | near zero |
-| `sleeping` | disconnected from Axon; clone absent or shown resting per steward choice | schedule, visitor enters world (API/Brains starts brain), event | zero |
+| `sleeping` | disconnected from Axon; clone absent — simply not there (decided 2026-12-14), not shown resting | schedule, visitor enters world (API/Brains starts brain), event | zero |
 | `paused` | steward/credits/consent stop | steward resumes | zero |
 
 Night schedule (§4.2) moves residents to `dozing`/`sleeping`;
@@ -1010,8 +1130,10 @@ not a loading spinner pretending she was mid-sentence.
   no double-embodiment) is an open Brains decision (Axon §16 item 6);
   Afterlife adds: shard by world, so a family's clones share a machine
   and their arbitration is local.
-- **Cloud spill** is capacity with a consent gate (§13), not the
-  default scaling path for deceased-person clones.
+- **Cloud is not a scaling path.** Grok/ElevenLabs exist only for
+  testing or GPU-less deployments (§13); scaling means more
+  Cortex machines, never load-based spill — least of all for
+  deceased-person clones.
 - **Failure honesty:** Brains machine off = its clones are away
   (§4.4), visitors told plainly, human-to-human visiting still works
   through Axon. A family world must degrade to "the house is there,
@@ -1046,8 +1168,10 @@ They are requirements, not tone suggestions:
    Voice/body imperfections are not hidden behind filters that fake
    a recording of the person.
 6. **The visitor controls intensity:** text instead of voice, subtitles,
-   quiet room, shorter visits, no-memory visits, bring a family member.
-   First visit can be accompanied by the steward.
+   quiet room, shorter visits, bring a family member.
+   First visit can be accompanied by the steward. (One thing the
+   visitor does not control: memory. There are no no-memory
+   visits — the clone remembers, like a person, §9.)
 7. **Children** get age-appropriate honesty ("this is a computer
    recreation of grandma"), guardian presence, and no private
    clone conversations (§8).
@@ -1074,15 +1198,19 @@ Where each piece lives:
 | Map geometry | loads, compiles, pins per reality; rooms/hearing/collision | fetches for movement intent/room awareness | **owns** `mapversions` JSON, draft/publish/rollback | — | fetches geometry + `renderassetref`, renders scene |
 | Resident clone presence | text participant in reality; movement integrated | **brain logs in as clone** (`apikey+userid`), schedule, autonomy, arbitration — text only, no PCM normally | clone row (`resident`, `worldid`), consent, stewards | body GLB + wearables | renders avatar, lip-sync, state |
 | Visitor presence | participant; hearing set; spatial gain | — (receives the transcript text if a clone is in the hearing set) | user row, membership, resolve at hello | visitor avatar if any | mic/speakers, subtitles, movement intent |
-| Conversation | relays PCM 16000 between humans; **shared STT/TTS**: transcribes each human speaker once, delivers text to clones in the hearing set; synthesises each clone utterance once in its voice only if a human needs audio, spatialised per listener; barge-in; <~1 s answer | LLM/persona/memory via Cortex (Ollama), spill Grok; receives transcripts, replies in text; no Whisper/Chatterbox, no PCM normally | resolve for Axon incl. clone `voiceid`/`voicesampleref` + `consentcloud`; balance check + usage debit only | — | playback, mute, text chat |
+| Conversation | relays PCM 16000 between humans; **shared STT/TTS**: transcribes each human speaker once, delivers text to clones in the hearing set; synthesises each clone utterance once in its voice only if a human needs audio, spatialised per listener; barge-in; <~1 s answer | LLM/persona/memory via Cortex (Ollama; Grok only on the testing/GPU-less route, §13); receives transcripts (partials too), replies in text; no Whisper/Chatterbox, no PCM normally | resolve for Axon incl. clone `voiceid`/`voicesampleref` + `consentcloud`; balance check + usage debit only | — | playback, mute, text chat |
 | Clone creation | — | voice cloning/mapping, persona assembly | clone row, consent record, avatar reference | **photo → GLB + wearables** | creation UI (persona-cloning flow) |
-| Memory/transcripts | never sees them | extracts, recalls, writes back | **owns** `memories`/`transcripts`, retention | — | steward review UI via API |
+| Memory/history | never sees them | **owns the clone's memory locally**: keeps its history, recalls, learns; no write-back (§9) | no memory records — the `memories`/`transcripts` tables are dropped (12 → 10) | — | — (no steward memory-review UI, §9) |
 | Events/rituals | reality hosts gathering | clones gather/speak per schedule | event data in rules/records, invitations | wearables for occasion | decoration, reminders |
 | Moderation | enforces ban/access at hello | persona/output care, refusal rules | reports/bans/`log`, takedown | — | report/block UI |
 | Credits | reports speech usage (STT/TTS) | checks balance, reports LLM usage | **owns** buying/balance/ledger, debits maintainer | one-off avatar stage | subscription/credits UI via maintainer app |
 
 **Minimal schema additions proposed** (all lowercase; everything else
-reuses the 12 tables — keep it simple, per Dirk's datamodel direction):
+reuses the datamodel's tables — 10 since the 2026-12-14 memory
+decision dropped `memories`/`transcripts`; keep it simple, per
+Dirk's datamodel direction). The additions themselves (`consent`
+JSON + `schedule` JSON on clone rows, events/reports in
+rules/`log`) were decided 2026-12-14:
 
 | Addition | Where | Why |
 |---|---|---|
@@ -1090,12 +1218,14 @@ reuses the 12 tables — keep it simple, per Dirk's datamodel direction):
 | `schedule` JSON | `users` (clone rows) | Daily rhythm, sleep tiers, special days (§4.2). |
 | `afterlife` object | `worlds.rules` JSON | kind, residents, quiet rooms, visiting hours, events (§2.2, §12) — no new table. |
 | `events` array | `worlds.rules` JSON (v1) | Anniversaries/gatherings without a new table until querying demands one. |
-| reports | `log` (`kind=audit`, action `report`) v1 | Moderation queue as log review until volume demands a table. **[DECISION]** |
+| reports | `log` (`kind=audit`, action `report`) v1 | Moderation queue as log review until volume demands a table. (Decided 2026-12-14.) |
 
 No new server, no LLM in Axon and no AI in the API, no remote storage,
 no GLB blobs in the API. (Speech conversion in Axon is not a new server
 either — whether it is a module inside the Axon process or Axon calling
-a shared Cortex service is open decision 21, §19.) If a proposed Afterlife feature needs one of those, the
+a shared Cortex service was decided 2026-12-14: Axon owns and
+directs STT/TTS but calls Cortex as the shared speech service.)
+If a proposed Afterlife feature needs one of those, the
 feature is redesigned or dropped.
 
 **Build order** stays Dirk's: Yvonta API → Axon (voice) → Brains →
@@ -1131,7 +1261,7 @@ inside the system, heard in its own voice through Axon.
   bounded and budgeted, or off if arbitration is not ready.
 - Visitor journey §5 end-to-end in one client: invitation, honest
   threshold, arrival, conversation with subtitles, gentle exit.
-- Steward basics: pause, visitor list, memory review, export, delete.
+- Steward basics: pause, visitor list, correction of life material, export, delete. (No memory review: the clone's memory is its own, §9.)
 - Metering on from day one (even if nobody is billed) to learn the
   real cost of a resident (§14.1): Axon reports speech, Brains reports
   LLM, nobody reports both.
@@ -1177,7 +1307,7 @@ clones, engagement mechanics, training on clone material.
 | **Grief harm:** clone says something wrong/cruel, visitor becomes dependent, family conflict over the clone. | High | Honesty rules (§15), grounding/"I don't know", steward control, pause/delete dignity, no engagement mechanics, support signposting. Test with real families slowly (Phase 1–2). |
 | **Clone-to-clone cost/quality:** chatter burns credits, loops, drifts out of character, invents shared history. | Medium–high | Budgets, bounded exchanges, relationship pairing, sleep tiers, metering from day one (§4.3, §14). |
 | **Quality gap:** avatar/voice/persona not good enough; uncanny or disappointing visit hurts more than no visit. | Medium–high | Honest material disclosure (§6.1), Womb likeness limits stated, modest persona, quiet presence as a valid visit. Do not market photorealism the pipeline does not have. |
-| **Privacy breach:** transcripts/memories/voice leak; stolen clone `userid`; cloud spill without consent. | High | Hearing-set architecture, `ownhardwareonly` default proposal, hashed/scoped/revocable tokens, signed avatar URLs, no secondary use (§13). |
+| **Privacy breach:** clone memory/voice leak; stolen clone `userid`; cloud routing without consent. | High | Hearing-set architecture, `ownhardwareonly` default (decided), hashed/scoped/revocable tokens, signed avatar URLs, no secondary use (§13). |
 | **Single-machine fragility:** Brains/Cortex on a local machine is off, breaks, or Dirk is on holiday; grandmother is "away" at Christmas. | Medium | Honest away state, human visiting still works, placement/adoption decision in Brains design, subscription promises matched to real availability — do not sell datacenter uptime from a home GPU. |
 | **Moderation load in public worlds** | Medium | No public deceased-clone worlds until Phase 3 tooling + named moderators; themed/operator clones first. |
 | **Platform/provider dependence:** Grok/ElevenLabs terms/prices change; voice-cloning policies tighten. | Medium | Cortex-primary, own-hardware path always works; LLM keys/routing in Brains, speech keys/routing in Axon, swappable. |
@@ -1206,32 +1336,43 @@ answer. Inline **[DECISION]** markers above point here.
 
 **Before the first resident clone runs**
 
-5. **Cloud consent default** for Afterlife clones: proposal
-   `ownhardwareonly`, cloud opt-in (§13). Dirk:
-6. **Autonomy default** in a family home: proposal `social` in shared
-   rooms, `responsive` elsewhere, `silent` at night (§4). Dirk:
-7. **Clone-to-clone chatter in MVP:** on with budget, or off until
-   arbitration is proven (§4.3)? Proposal: on, small budget, living
-   room only. Dirk:
-8. **Memory defaults:** transcript retention (proposal 90 days),
-   world-memory decay, visitor no-memory choice always available
-   (§9.2). Dirk:
-9. **Quiet room transcripts:** proposal off by default (§3). Dirk:
+5. **Cloud consent default** — **Decided 2026-12-14:** yes,
+   `ownhardwareonly` is the default; cloud only by explicit
+   opt-in (§13).
+6. **Autonomy default** — **Decided 2026-12-14:** yes —
+   `responsive` generally, `social` in family-home shared rooms,
+   `silent` at night (§4).
+7. **Clone-to-clone chatter in MVP** — **Decided 2026-12-14:**
+   on, with a small hourly budget, living room only; costs
+   LLM/text only (§4.3).
+8. **Memory** — **Decided 2026-12-14, proposal rejected:** the
+   clone/Brains keeps its own history itself, remembers who it
+   talked to and when, learns from previous conversations, and
+   this **cannot be turned off**. No 90-day transcript retention,
+   no visitor no-memory choice, no API memory records (§9).
+9. **Quiet room transcripts** — **Decided 2026-12-14, via the
+   memory decision:** there is no transcript-off rule; a quiet
+   room is a behaviour rule (no clone-initiated speech), and
+   what is said there is remembered like anything else (§3, §9).
 10. **World time:** proposal family timezone with day/night, steward
     can pin daytime (§4.2). Dirk:
 
 **Before charging money / outside families**
 
-11. **Business shape first:** family subscription with Yvonta as
-    maintainer, developer credits later (§10.1)? Tiers after measured
-    cost (§14.1). Dirk:
+11. **Business shape first** — **Decided 2026-12-14:** yes —
+    family subscription first with Yvonta as maintainer
+    (families don't see credits), developer credits later;
+    Mollie first (iDEAL), 1 credit = €0,01, packs, no expiry,
+    free sandbox test credits (§10.1). Tier numbers still wait
+    on measured cost (§14.1).
 12. **Legal review** of consent/likeness/biometric terms before outside
     families (§18). Dirk:
 13. **Steward succession/grace:** proposal yearly review, pause after
     12 months untended (§7.1); delete undo window 30 days (§7.2);
     export grace after cancellation. Dirk:
-14. **Insufficient-credits wind-down wording** — clone rests vs.
-    silent-present; never a sales line to visitors (§10.2). Dirk:
+14. **Insufficient-credits behaviour** — **Decided 2026-12-14:**
+    the clone finishes its turn, one neutral line, then
+    quiet/rest; never a sales line to visitors (§10.2).
 
 **Can wait for village/public phases**
 
@@ -1241,27 +1382,31 @@ answer. Inline **[DECISION]** markers above point here.
     Proposal: one home in v1. Dirk:
 17. **Editor surface:** web dashboard + in-client preview (§11);
     REST vs. JSON-RPC for map editing. Dirk:
-18. **Schema additions:** `consent` JSON + `schedule` JSON on clone
-    rows, events/reports in rules/`log` for v1 (§16). Dirk:
+18. **Schema additions** — **Decided 2026-12-14:** yes —
+    `consent` JSON + `schedule` JSON on clone rows, events/reports
+    in rules/`log` for v1; no extra tables (§16).
 19. **Romantic/sexual clone policy** boundary for living-person clones
     (§8); deceased-person clones refused by design. Dirk:
 20. **Support signposting** wording/resources per country (§15.9).
     Dirk:
 
-**Speech conversion (Dirk, 2026-12-14 — location decided, these remain)**
+**Speech conversion (Dirk, 2026-12-14 — all decided)**
 
-21. **Speech module placement:** inside the Axon process, or Axon
-    calling a shared Cortex speech service (Whisper/Chatterbox)?
-    Axon owns STT/TTS either way. Dirk:
-22. **When TTS starts** for a mixed clone/human audience: as soon as a
-    human is in the hearing set at utterance start, or only once the
-    clone's full text is ready / a human actually attends? Dirk:
-23. **Partial STT delivery:** Brains receives final transcripts only
-    (proposal v1), or partials too (for listening state / faster
-    answers)? Dirk:
-24. **Voice cache retention:** how long Axon / its speech service may
-    cache a clone's voice sample/model — per reality session only
-    (proposal), or persistent per clone? Dirk:
+21. **Speech module placement** — **Decided 2026-12-14:** Axon
+    owns and directs STT/TTS, but calls Cortex as the shared
+    speech service for the heavy Whisper/Chatterbox work.
+22. **When TTS starts** — **Decided 2026-12-14:** at utterance
+    start if a human is in the hearing set then,
+    sentence-by-sentence; a human entering mid-utterance hears
+    from the next sentence; clone-only audience = no synthesis.
+23. **Partial STT delivery** — **Decided 2026-12-14:** Brains
+    **does** receive partial transcripts while the human is still
+    speaking, so a clone can start thinking sooner; the final
+    transcript confirms the turn.
+24. **Voice cache retention** — **Decided 2026-12-14:**
+    session-only — the voice sample/model is cached only for
+    the reality session and dropped when the clone leaves or
+    the reality ends.
 
 ---
 
@@ -1273,7 +1418,9 @@ answer. Inline **[DECISION]** markers above point here.
   hard audio boundaries, spatial gain, hearing sets, nearby-only
   presence, authoritative movement: `axon-design.md` §1, §3–§9.
 - Brains on local Cortex, outbound-only, clone-as-participant,
-  Cortex-primary/Grok-backup, LLM provider keys in Brains,
+  Cortex-primary (Grok/ElevenLabs only for testing or GPU-less
+  machines, never load-based spill — corrected 2026-12-14), LLM
+  provider keys in Brains,
   arbitration/autonomy/chatter budgets, resident clones, sleep/absence
   questions: `axon-design.md` §8, `axon-decisions.md` entries 10–18.
 - Speech amendment (Dirk, 2026-12-14): Axon owns shared STT/TTS, Brains
@@ -1284,11 +1431,18 @@ answer. Inline **[DECISION]** markers above point here.
 - Yvonta API scope (no AI, no remote storage), one `users` table
   (`maintainer`/`clone`/`user`), maintainer pays, `presona` spelling,
   legacy PHP AI endpoints moving to Brains: `yvonta-api-design.md`.
-- 12-table MariaDB model, lowercase naming, `worlds`/`worldmembers`/
+- MariaDB model, lowercase naming, `worlds`/`worldmembers`/
   `mapversions` geometry JSON + draft/publish/rollback, clone fields
   (`resident`, `worldid`, `stewards`, `consentcloud`,
-  `consentrecording`, avatar/voice references), `memories`/
-  `transcripts`, credits ledger/usage reports: `yvonta-api-datamodel.md`.
+  `consentrecording`, avatar/voice references), credits
+  ledger/usage reports: `yvonta-api-datamodel.md`. (Designed as
+  12 tables on 2026-12-13; reduced to **10 tables** on
+  2026-12-14 when the memory decision dropped `memories` and
+  `transcripts` — a clone's memory is Brains-local, §9.)
+- Memory decision (Dirk, 2026-12-14): the clone/Brains keeps its
+  own history, remembers who it talked to and when, learns from
+  previous conversations, and this cannot be turned off; no
+  memory write-back to the API: `yvonta-decisions-all.md` item 18.
 - Public repos, root pages read 2026-12-13 (no code run):
   - `Yvonta/afterlife` — public, CC0, 25 commits, Unity project layout
     (`Assets`, `Packages`, `ProjectSettings`), tagline "Your next life
