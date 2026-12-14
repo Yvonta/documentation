@@ -369,6 +369,15 @@ Meters, 2.5D. Axon compiles the JSON and derives room membership from
 authoritative position every tick — a clone hears exactly its hearing
 set, no eavesdropping on the next room, by construction.
 
+**Objects on the map (extension, 2026-12-14).** The geometry above
+is the map as designed so far. Dirk's addition of the same date
+(§3A) extends the map with *smart objects*: placements for every
+object in the world (houses, cars, lampposts, …) and the Lua
+scripts that give those objects their shape and behaviour. That
+extension is recorded in §3A and will be worked into the API
+datamodel later; it does not change the presence/audio geometry in
+this section.
+
 Afterlife room vocabulary — product meaning on top of map rooms. A room
 `key` is stable and appears in the clone's own conversation
 history in Brains (which notes where a conversation happened), so
@@ -403,6 +412,211 @@ Design rules for places:
   editor (§11 below) is where a human
   keeps them aligned; validation catches geometry errors, not a chair
   rendered inside a wall. Starter presets ship matched pairs.
+
+---
+
+## 3A. Smart objects and space travel — added 2026-12-14 (from Dirk)
+
+Dirk's additions to this design, recorded the same day the rest of
+the document was swept with his decisions. They extend two things
+designed earlier — the map (§3) and the world structure (§2) — and
+are marked as extensions where they do so; nothing decided earlier
+is silently overwritten. The connective reasoning below is design
+proposal, not new decisions by Dirk; the open ends are collected in
+§3A.7.
+
+### 3A.1 Smart objects: shape *and* behaviour
+
+The world has a map — the land the clones walk on and have their
+interactions. **Everything else in the world is a smart object**
+(Dirk also calls them **smartblocks**; "smart object" is the main
+term in this document). From houses and cars to lampposts: if it is
+not land, it is a smart object.
+
+A smart object has two halves:
+
+- **Shape** — what it looks like: its geometry/render form.
+- **Behaviour** — what it does: when it reacts, what it says, how
+  it changes.
+
+**Both halves are determined by a Lua script** with different
+event entry points. The script is the object's single source of
+truth: one script says what the lamppost looks like and that it
+lights up when someone comes near after dark. Proposed entry
+points (shape of the Lua API is a later design step): `onload`,
+`onnearby` / `onleave`, `onuse` (a visitor or clone interacts with
+it), `onhear` (speech in its hearing set), `onspeak` is what it
+answers with, `ontick` for the few objects that need a heartbeat.
+
+This changes what an object *is* in the design. Until now, objects
+were inert decoration inside the render asset (`renderassetref`,
+§3): a chair was pixels a client drew. A smart object is first-class
+world content — placed, scripted, and able to take part in the
+world — while the presence/audio geometry of §3 (rooms, walls,
+hearing sets) still governs who can perceive it, exactly as it
+governs who perceives a clone.
+
+### 3A.2 Detail follows attention: LOD and visibility
+
+Two rules keep smart objects affordable, both from Dirk:
+
+- **Level of detail (LOD).** Every object must have a simpler
+  shape at a distance than up close — more detail nearby, less
+  far away. The Lua script's shape definition therefore describes
+  (or generates) the object at more than one detail level; the
+  client (Aura/EgoLink) picks the level by distance, as games do.
+- **Not in view = not rendered, and mostly not running.** If an
+  object is not in view it does not need to be rendered, and most
+  of its events are not triggered either. Visibility culling on
+  the client saves rendering; event gating saves simulation and
+  AI cost on the server side. This fits the architecture Axon
+  already has: Axon knows every participant's position, room and
+  nearby set (§3, Axon design §7), so "is anyone near this
+  object?" is a question the system can already answer. An object
+  nobody is near does not need its behaviour evaluated — a
+  lamppost on an empty street is dark and silent in every sense.
+
+Dirk said *most* events: a small class of world-level events may
+have to run unseen (a clock striking, a ritual beginning, §12).
+Which event classes are exempt from gating is an open question
+(§3A.7) — the default is gated.
+
+### 3A.3 Objects and scripts live in the map — marked future change to the API design
+
+**The positioning of the objects is in the map — and the scripts
+are in the map too.** A world's map therefore carries, next to the
+§3 geometry: for each smart object, its placement (position,
+rotation, floor/room it belongs to) and its Lua script.
+
+> **Marked future change (Dirk, 2026-12-14: "we will adjust this
+> later in the Yvonta API").** The current API design and
+> datamodel deliberately keep the map to presence/audio geometry
+> only, stored as versioned JSON in `mapversions` (datamodel
+> §3.6). Storing object placements + Lua scripts **extends** that:
+> the map JSON gains the objects, or the map version gains a
+> companion payload — that choice belongs to the API/datamodel
+> update, not to this document. The API design and datamodel are
+> **not** changed by this section; this note is the record that
+> the extension is coming. Consequences already visible from here:
+> the draft/publish/rollback flow (§11) then covers scripts as
+> well as geometry, publishing can validate Lua (at minimum syntax)
+> the way it validates geometry today, and a script change becomes
+> a published, logged world edit — never a silent live mutation of
+> a running reality.
+
+### 3A.4 Objects that shape and program themselves
+
+Smart objects can **call AI to form themselves or to program
+themselves**: an AI call that changes the object's shape (a house
+that grows a porch, a memorial stone that takes a new form), or an
+AI call that generates or edits the object's own Lua behaviour (a
+lamppost that learns a new evening routine).
+
+Design reasoning, following the ecosystem split (§16): the AI
+call cannot live in Axon (no AI there) or in the API (records
+only). It belongs where clone AI lives — the Brains/Cortex side,
+metered in credits like clone LLM use, charged to whoever pays for
+the world (§10). And self-modification inside a family world is
+not a purely technical act: a chair grandmother's family placed
+with care reshaping itself overnight could be delightful or could
+be exactly the kind of wrong this product must not do (§15). So
+the default proposed here is *bounded* self-change: within limits
+the object's steward/owner set, visible in the world's edit log,
+and reversible like any published map change (§3A.3). Whether
+approval is required first is an open question (§3A.7).
+
+### 3A.5 Talking objects
+
+Smart objects can **"talk" with each other, and with users and
+clones — in text balloons or in speech.** The café sign comments
+on the weather; the house greets the granddaughter at the door;
+two lampposts gossip down the street.
+
+The speech physics are the same as everyone's (§3): an object is
+heard by the hearing set it stands in — same room, within hearing
+radius, never through a hard wall. Object speech is not a PA
+system over the world. From there, two renderings of the same
+utterance:
+
+- **Text balloons** — the cheap, default path. The object's text
+  is shown by the client above the object. Inside the system this
+  is the clone-to-clone shape: text, no audio, no TTS cost.
+- **Speech** — when an object speaks aloud and a human in the
+  hearing set needs audio, the natural route is Axon's shared TTS
+  (decided 2026-12-14): synthesised once per utterance, spatial
+  gain per listener, exactly as a clone's voice is. The object
+  then behaves, for speech purposes, like a participant in the
+  reality.
+
+Object-to-object talk follows the clone-to-clone discipline of
+§4.3: bounded, budgeted, never an unbounded chatter loop — a
+street of lampposts gossiping all night is a cost line (§10.2),
+not ambience. An object is not a clone, though: it has no persona,
+no consent record and no §9 memory. What an object "remembers" is
+its script state, owned by the world's steward like the script
+itself. Whether object speech runs through Axon as a participant
+or is rendered locally by Aura from script output is an open
+question (§3A.7).
+
+### 3A.6 Space travel: a rocket to another planet
+
+**From the land you can take a rocket into space, fly to another
+planet, and land there.** The world does not end at the garden
+fence — or at the atmosphere.
+
+Design reasoning: a planet fits the structure of §2 without new
+machinery. **A planet is another world** — its own `worlds` record,
+its own map (its own land, its own smart objects, its own rooms or
+their planetary equivalent), running as **its own reality** in
+Axon. Travelling is then the act §2.1 already describes for
+district movement, at world scale: a visible, deliberate handover
+— the participant leaves one reality and joins another through
+Axon. The rocket is that gate made literal: boarding, the flight,
+and landing are the journey, the way the visitor entry and the
+threshold (§5) are the journey into a world. The flight itself
+can be a short travel scene/reality of its own; it does not need
+a space simulation in Axon, whose job stays presence, movement
+and audio in the reality you are *in*.
+
+What does not move: a resident clone's **home**. Residence is per
+world (§2.1, §6.4); flying the family to another planet for the
+afternoon does not relocate grandmother — she is visited where she
+lives, unless a clone deliberately travels too, which is its own
+question (§3A.7). Space travel is recorded here as part of the
+world picture; in phase terms it belongs with the later phases of
+§17, not the family-home MVP.
+
+### 3A.7 Open questions
+
+- **Lua sandboxing and limits** — CPU/memory budget per script,
+  no filesystem or network except the designed API (perceive,
+  speak, move, call AI). A runaway or hostile script must not be
+  able to stall a reality.
+- **Who may edit an object's script** — world owner and `editor`
+  members, per §11? The object's steward, if it differs? Can a
+  clone edit the script of an object in its own home?
+- **AI self-programming: approval or bounds?** — does a steward
+  approve a new shape/script before it goes live, or may objects
+  change themselves freely within set limits? Who pays the
+  credits for an object's AI calls — world owner, maintainer, or
+  the object's "own" budget line?
+- **Object speech route** — does a talking object join Axon as a
+  participant (identity, hearing set, shared TTS, usage reports),
+  or does Aura render object text/speech locally from script
+  output? Whose voice does an object get, and is object TTS
+  metered like clone TTS?
+- **Event-gating exceptions** — which event classes must run
+  while unseen (clocks, rituals, safety), and who declares them?
+- **Is a planet a world or a reality?** — this section proposes a
+  world with its own map and reality; the alternative (one world,
+  planets as districts/realities) is open. What carries over
+  between planets — the visitor's avatar, obviously; a clone
+  travelling with the family? Luggage, i.e. smart objects taken
+  along?
+- **The empty home** — when everyone leaves a world (or flies
+  off), what happens to a resident clone's home: does the
+  resident stay and live on alone, drop to a sleep tier (§14.2),
+  or follow the family — and who decides?
 
 ---
 
@@ -941,6 +1155,8 @@ in bounds, spawns walkable, door references, size/count limits; errors
 as `{path, code, message}`), rollback to an older published version,
 every write in `log`. Publishing never mutates a running reality; Axon
 pins the map version per reality and new realities load the new one.
+(Object placements and Lua scripts join this same draft/publish flow
+when the smart-object map extension lands — §3A.3.)
 
 Afterlife editor experience (app/dashboard surface, not Axon):
 
@@ -1196,6 +1412,7 @@ Where each piece lives:
 |---|---|---|---|---|---|
 | World definition, rules, membership | enforces presence/audio subset live | reads behaviour subset | **owns** `worlds`/`worldmembers`, authorizes | — | renders, shows rules |
 | Map geometry | loads, compiles, pins per reality; rooms/hearing/collision | fetches for movement intent/room awareness | **owns** `mapversions` JSON, draft/publish/rollback | — | fetches geometry + `renderassetref`, renders scene |
+| Smart objects (§3A) | gates object events by presence/nearby sets; object speech via shared TTS when voiced | AI calls for self-shaping / self-programming, metered like clone AI use | placements + Lua scripts in the map (**future extension**, §3A.3 — not in the current datamodel) | — | renders LOD shapes, culls off-view objects, text balloons |
 | Resident clone presence | text participant in reality; movement integrated | **brain logs in as clone** (`apikey+userid`), schedule, autonomy, arbitration — text only, no PCM normally | clone row (`resident`, `worldid`), consent, stewards | body GLB + wearables | renders avatar, lip-sync, state |
 | Visitor presence | participant; hearing set; spatial gain | — (receives the transcript text if a clone is in the hearing set) | user row, membership, resolve at hello | visitor avatar if any | mic/speakers, subtitles, movement intent |
 | Conversation | relays PCM 16000 between humans; **shared STT/TTS**: transcribes each human speaker once, delivers text to clones in the hearing set; synthesises each clone utterance once in its voice only if a human needs audio, spatialised per listener; barge-in; <~1 s answer | LLM/persona/memory via Cortex (Ollama; Grok only on the testing/GPU-less route, §13); receives transcripts (partials too), replies in text; no Whisper/Chatterbox, no PCM normally | resolve for Axon incl. clone `voiceid`/`voicesampleref` + `consentcloud`; balance check + usage debit only | — | playback, mute, text chat |

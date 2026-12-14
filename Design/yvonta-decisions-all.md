@@ -358,3 +358,25 @@ on 2026-12-14; items 34–44 are still open for a later round.
     methods: SDK update, hard cutoff, or compatibility shim (not
     in the API). [eco 24]
     Dirk:
+49. **Non-human clone models** — a clone with a non-human body
+    (e.g. a cat, or any other model instead of a Womb human).
+    Storage already allows it: `avatarurl` is a plain GLB
+    reference and Axon presence/movement is model-agnostic;
+    Brains works on text either way. Open: does the clone row get
+    a `modeltype` field (`human`/`animal`/`other`) so Aura knows
+    which rig and animations to load, and what does Aura do with
+    an unknown type (proposal: show the GLB without viseme
+    lip-sync)? Womb only makes human bodies, so such a model
+    comes from elsewhere (e.g. an uploaded GLB). Raised by Dirk
+    2026-12-14; not blocking any first build step.
+    Dirk:
+50. **World ownership** — a world already has an owner in the
+    data model (`worlds.ownerid`), but the rights and limits of
+    that owner are not yet thought through: may the owner edit
+    the map, place or remove smart objects, set world rules,
+    invite or remove members, pause or delete the world? And how
+    does the owner role relate to the maintainer (who pays) and
+    to clone stewards in Afterlife worlds? Raised by Dirk
+    2026-12-14 ("I have not thought everything through yet");
+    decide later, with the Afterlife questions 34–44.
+    Dirk:
