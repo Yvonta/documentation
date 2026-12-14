@@ -1,5 +1,22 @@
 # Yvonta API — Design Document (reverse-engineered from EgoLink)
 
+> **Revision 2026-12-14 (speech amendment — Dirk).** Only human
+> users need audio; clones have enough with text. **Axon owns
+> shared STT/TTS; Brains is text-first** (LLM/persona/memory/
+> autonomy only — no Whisper/Chatterbox for normal Axon
+> conversations, no PCM normally). Consequences in this document
+> only, no redesign: (1) user resolve for Axon returns, for a
+> clone participant, `voiceid`/`voicesampleref` and
+> `consentcloud` so Axon can TTS in that clone's voice — still no
+> persona prompt or memories to Axon; (2) metering has two
+> reporters — **Axon reports speech usage, Brains reports LLM
+> usage**, the maintainer pays both, no stage is counted twice;
+> (3) the legacy TTS/STT endpoints' successor is Axon's speech
+> conversion, not Brains. This API still stores records only: no
+> AI endpoints, no change to that. Where a 2026-12-13 statement
+> below gives Brains STT/TTS or a clone PCM path, this note wins
+> and the affected sections are rewritten.
+
 > **Revision 2026-12-13 (userid terminology — Dirk).** The
 > login token was renamed to **`userid`**: it is actually the
 > end user / user that uses the app, identified within the
@@ -247,20 +264,23 @@ It owns user stuff and sessions only:
 - worlds/rules definitions (MISSING today, §7) that Axon enforces;
 - credits: buying, balance, billing/ledger (§8) — the
   maintainer is the paying customer (`balancecredits` on the
-  maintainer row), including debiting AI usage that **Brains
-  reports** to it;
+  maintainer row), including debiting usage that **Brains
+  reports (LLM)** and **Axon reports (speech: STT/TTS)** to it;
 - permissions/consent, including the cloud-routing consent flag
-  that Brains enforces (§7.2).
+  that Brains enforces for LLM routing and Axon enforces for
+  speech conversion (§7.2).
 
 It is **not an AI proxy**: no Cortex/Grok/ElevenLabs proxying, no
 clone-data injection into AI requests, no STT/LLM/TTS endpoints
-going forward. All AI is in the separate **Brains** project
-(provider routing, prompt assembly, provider keys, §5), and Axon
-is voice-communication only. The three projects meet this API
-only as follows: Axon forwards hello credentials for user
-resolve; Brains fetches the clone row/memory, checks the
-maintainer balance and
-reports usage; apps/EgoLink manage users, clones and credits.
+going forward. The clone intelligence is in the separate
+**Brains** project (LLM provider routing, prompt assembly, LLM
+provider keys, §5), and Axon is voice communication plus its own
+shared speech conversion (STT/TTS, §5, §7). The three projects
+meet this API only as follows: Axon forwards hello credentials
+for user resolve (including the clone voice fields it needs for
+TTS) and reports speech usage; Brains fetches the clone
+row/memory, checks the maintainer balance and reports LLM usage;
+apps/EgoLink manage users, clones and credits.
 
 The API as it exists today is a **PHP backend** ("Calls the PHP
 backend 'presona' JSON-RPC method", `EgoLinkPresona.cs`; "PHP
@@ -272,18 +292,21 @@ under an `appapi/v2/` path, with interface styles side by side:
    `EgoLinkJsonRpcClient`, not hardcoded in the repo), method
    name in the body. This is the API going forward (§3).
 2. **Plain PHP form endpoints** — `llm.php`, `tts.php`, and by
-   injection STT and voice cloning: **EXISTS today, legacy,
-   moving to Brains** (§4). Avatar generation/clothing/hair form
+   injection STT and voice cloning: **EXISTS today, legacy —
+   `llm.php` moves to Brains; `tts.php`/STT move to Axon's speech
+   conversion** (§4). Avatar generation/clothing/hair form
    endpoints also exist; Womb is its own project and serves the
    body files — the API keeps only the avatar reference (§4.5).
 3. **Axon WebSocket** — `wss://yvonta.net:8079/`, subprotocol
    `persona-protocol`, binary buspackage frames. This is Axon,
    not the PHP API, but EgoLink already speaks to it. Axon is
-   **voice communication only — no AI in Axon**: users and
-   clones log in to communicate, Axon relays voice/presence
-   between participants, and a clone's brain (Brains) joins as a
-   participant and does its AI work in Brains, never via this
-   API's endpoints (§7).
+   **voice communication + shared speech conversion — no LLM in
+   Axon**: users and clones log in to communicate, Axon relays
+   voice/presence between human participants, transcribes human
+   speech once per speaker for the clones present and speaks
+   clone text replies in the clone's voice, and a clone's brain
+   (Brains) joins as a **text** participant and does its LLM work
+   in Brains, never via this API's endpoints (§7).
 
 **EXISTS — base URLs found hardcoded in the client:**
 
@@ -603,6 +626,13 @@ proposals, to be confirmed when built (§9, §12):
   with Api-Token + `userid` that returns the clone row +
   consent flags (§5, §9). This API stores and returns the
   row; prompt assembly from it is Brains work.
+  **Axon-facing subset (2026-12-14):** the user resolve Axon
+  calls at hello (§2.3, §7) returns for a `type=clone`
+  participant — in addition to `id`/`type`/`name`/world — the
+  clone's **`voiceid`, `voicesampleref` and `consentcloud`**,
+  so Axon can synthesise that clone's voice under its cloud
+  consent. Axon gets nothing else of the row: no persona/role
+  text, no memories, no prompt material (§7.1).
 - **Avatar reference** — the `users` row (clone or user)
   points at its
   body and wearables by avatar id / URL. The GLB files are
@@ -702,17 +732,22 @@ alive for compatibility is a deprecation-schedule decision
 
 ## 4. Legacy AI form endpoints (EXISTS today — moving to Brains)
 
-**Status (Dirk, 2026-12-13 later): legacy.** The PHP AI
-endpoints below exist today and EgoLink calls them directly
-(client-proven), but they are **not part of the API design going
-forward**: STT/LLM/TTS and voice cloning move to **Brains**,
-which talks to Cortex/Grok/ElevenLabs itself (§5). This section
+**Status (Dirk, 2026-12-13 later; speech amended 2026-12-14):
+legacy.** The PHP AI endpoints below exist today and EgoLink
+calls them directly (client-proven), but they are **not part of
+the API design going forward**: the LLM moves to **Brains**
+(text-first, §5); **STT/TTS move to Axon's shared speech
+conversion**, which talks to its speech providers itself;
+voice cloning (one-off creation, not conversation) stays
+provider work with only the resulting `voiceid` stored here. This section
 documents what exists so the migration can retire it without
 breaking shipped clients; nothing new should be built on these
 endpoints, and no new AI capability (e.g. PCM 16000 support)
-should be added to them — that work belongs in Brains.
-**Axon calls none of these endpoints, ever** — no AI in Axon —
-and after migration neither does anyone else via this API.
+should be added to them — that work belongs in Brains (LLM) or
+Axon's speech conversion (STT/TTS).
+**Axon calls none of these endpoints, ever** — its speech
+conversion is its own, not this API's legacy PHP — and after
+migration neither does anyone else via this API.
 
 All POST multipart/form, `Api-Token` header unless noted.
 
@@ -747,8 +782,10 @@ Response: MP3 audio bytes. Client strips `.` and `?` from text before
 sending (workaround for synthesis artifacts). **CONFIRMED by Dirk
 (today):** proxies Chatterbox (Cortex) with ElevenLabs as
 load-based backup; `voice` is the same identifier `presona`
-returns. **Going forward:** TTS, voice mapping and PCM 16000
-output for speaking into Axon are Brains work (§5) — do not add
+returns. **Going forward (2026-12-14):** TTS, voice mapping and
+PCM 16000 output for speaking into Axon are **Axon's shared
+speech conversion** (the clone's `voiceid`/`voicesampleref`
+reach Axon via user resolve, §3.2) — do not add
 PCM support here.
 
 ### 4.3 STT — injected URL (Whisper-shaped, legacy)
@@ -758,8 +795,9 @@ Form: `file` (WAV), `model`, `response_format=json`, optional
 `{error:{message}}` — OpenAI Whisper API shape. Timeout 280 s.
 Older commented variant used the session cookie instead of Api-Token,
 suggesting auth migrated cookie → token at some point.
-**Going forward:** STT — including accepting the PCM 16000 a
-brain hears via Axon — is Brains work (§5); do not add PCM
+**Going forward (2026-12-14):** STT — transcribing the PCM 16000
+a human sends to Axon, once per speaker — is **Axon's speech
+conversion** (§5); do not add PCM
 support here.
 
 ### 4.4 Voice cloning — injected URL (legacy)
@@ -767,8 +805,9 @@ support here.
 Form: `sample` (audio file), `name`, `language`. Response: JSON string
 (shape not parsed by client). **INFERRED:** creates a named voice usable
 as `voice` in TTS/`presona`, stored against the account.
-**Going forward:** voice creation is Brains/provider work; this
-API keeps only the clone row's `voice` identifier (and the
+**Going forward:** voice creation is one-off provider work (not
+normal conversation, so the Brains text-first rule does not move
+it); this API keeps only the clone row's `voice` identifier (and the
 consent/permission around it, §7.2).
 
 ### 4.5 Avatar (Womb) — injected URLs, session cookie auth
@@ -809,40 +848,52 @@ close (§7): hello type 5 with `apikey + userid` (§2.3), bye
 type 6 empty payload, movement type 4 (`axon-design.md` §7.2,
 §10).
 
-**Design (Dirk, 2026-12-13): Axon is a voice-communication server
-only — no AI in Axon.** Users and clones log in to Axon to
-communicate; the PCM a client receives is other participants'
-voices relayed by Axon — human users, and clone brains speaking as
-their clones. Axon itself never transcribes, thinks or synthesizes,
-debits no credits and writes no transcripts. Its only contact
-with this API is forwarding the hello `apikey + userid` for
-user resolve / context (§7).
+**Design (Dirk, 2026-12-13; speech amended 2026-12-14): Axon is
+a voice-communication server plus shared speech conversion — no
+LLM in Axon.** Users and clones log in to Axon to
+communicate; the PCM a human client receives is other human
+participants' voices relayed by Axon, plus Axon's TTS of clone
+replies in each clone's voice. Axon transcribes human speech
+once per speaker and synthesises clone utterances when a human
+needs audio; it never thinks (no LLM), debits no credits itself
+(it reports its speech usage, §8.3) and writes no transcript
+records. Its contact with this API is forwarding the hello
+`apikey + userid` for user resolve / context (§7) and reporting
+speech usage.
 
-**Audio format decided (Dirk): PCM 16000 everywhere** — PCM s16le
-mono 16 kHz on the Axon socket, into Brains' STT and out of
-Brains' TTS. This API carries no audio at all and implements no
-PCM support; PCM handling at the AI edge is Brains work (§5).
-Axon grows no MP3 decoder or resampler — Axon only relays PCM.
+**Audio format decided (Dirk; path amended 2026-12-14): PCM
+16000 on the human audio path** — PCM s16le mono 16 kHz on the
+Axon socket between human clients and Axon, into Axon's STT and
+out of Axon's TTS. Brains is not in the audio path: it receives
+transcripts and sends replies as text. This API carries no audio
+at all and implements no PCM support; PCM handling is Axon work
+(§5). Axon grows no MP3 decoder or resampler.
 
-## 5. All AI is in Brains — pointer, and the Brains-facing API
+## 5. AI split — Brains (LLM, text-first) and Axon (speech) — pointer, and the Brains-facing API
 
-**Design (Dirk, 2026-12-13 later): every AI concern lives in
-Brains, none in this API.** That includes what earlier revisions
-of this document designed as an API gateway: provider routing
-(Cortex — Whisper/Chatterbox/Ollama — primary, Grok/ElevenLabs
-backup depending on local load, §5 deployment), clone-data/prompt assembly
-(persona + invars + selected memories), voice mapping, PCM 16000
-STT/TTS edges, sentence-by-sentence TTS pipelining and the whole
-latency design (under ~1 s end to end, instrument first, stream
-everything, warm connections, co-location). Those designs move
-to the Brains project unchanged in substance; this document
-keeps only this pointer so the API design does not grow them
-back. Cortex itself (FastAPI, Docker, GPU; Chatterbox/Whisper/
-Ollama; API-key auth) **EXISTS** as Dirk's self-hosted stack and
-becomes a Brains backend; its keys and endpoints are Brains
-configuration, not API design. **Provider keys (Cortex, Grok,
-ElevenLabs) are held by Brains directly** — not by Axon, not by
-this API.
+**Design (Dirk, 2026-12-13 later; speech amended 2026-12-14):
+no AI lives in this API.** The intelligence lives in Brains,
+**text-first**: LLM provider routing (Cortex/Ollama primary,
+Grok backup depending on local load, §5 deployment),
+clone-data/prompt assembly (persona + invars + selected
+memories) and the LLM half of the latency design. **Speech
+conversion lives in Axon**: shared STT (human speech transcribed
+once per speaker, text delivered to the clones in the hearing
+set) and shared TTS (each clone utterance synthesised once in
+its voice, only when a human needs audio), the PCM 16000 edges,
+sentence-by-sentence TTS pipelining, and the voice mapping from
+the clone row's `voiceid`/`voicesampleref` (§3.2). Brains does
+not run Whisper/Chatterbox for normal Axon conversations and
+does not send PCM normally. This document keeps only this
+pointer so the API design does not grow any of it back. Cortex
+itself (FastAPI, Docker, GPU; Chatterbox/Whisper/Ollama;
+API-key auth) **EXISTS** as Dirk's self-hosted stack: Ollama is
+Brains' backend; Whisper/Chatterbox sit with Axon's speech
+conversion (module inside Axon vs shared Cortex service is an
+open Axon decision, `axon-decisions.md` S1). **LLM provider keys
+are held by Brains directly; speech provider credentials, if a
+cloud speech service is used, are held by Axon's speech
+conversion** — neither is held by this API.
 
 What this API owes Brains is a small **Brains-facing surface**
 (all MISSING/design unless noted; §7, §9):
@@ -862,17 +913,20 @@ What this API owes Brains is a small **Brains-facing surface**
    cloud cost the maintainer cannot pay for.
    Insufficient-credits handling (clone goes quiet / says it
    cannot talk / leaves) is in Brains (§7).
-3. **Usage report** — **MISSING**: Brains reports AI usage
-   (stage, units, route, clone, request id) and this API
-   debits the maintainer behind Brains' Api-Token
-   (`usagereports.maintainerid` = payer, `cloneid` = the
-   clone row) and writes the ledger (§8.3). Authenticated by
-   Brains' Api-Token, idempotent per request id, so retries
-   never double-debit.
+3. **Usage report** — **MISSING**: usage is reported by whoever
+   did the work — **Brains reports LLM usage, Axon reports
+   speech usage (STT/TTS)** — (stage, units, route, clone,
+   request id) and this API debits the maintainer behind the
+   reporter's Api-Token (`usagereports.maintainerid` = payer,
+   `cloneid` = the clone row) and writes the ledger (§8.3).
+   Authenticated by the reporter's Api-Token, idempotent per
+   request id, so retries never double-debit and no stage is
+   ever reported by both.
 4. **Consent/permissions read** — the cloud-routing consent
    flag (§7.2) is stored here on the clone row (and/or its
-   maintainer row); Brains reads it and enforces it in
-   routing. This API never
+   maintainer row); Brains reads it and enforces it in LLM
+   routing, and Axon receives it at user resolve (§3.2) and
+   enforces it in speech conversion. This API never
    routes, so it cannot enforce it itself.
 5. **Memory/transcript write-back** — the dedicated memory
    append and transcript append endpoints of §3.2 (to build);
@@ -880,28 +934,34 @@ What this API owes Brains is a small **Brains-facing surface**
    within API-side retention policy (§7.2).
 
 Nothing else crosses between Brains and this API: no audio, no
-prompts, no provider traffic, no keys.
+prompts, no provider traffic, no keys. Axon's crossings with
+this API stay just as narrow: user resolve (with the clone
+voice subset, §3.2), map/world fetch, and its speech usage
+reports.
 
 ### Deployment: Brains is local, co-located with Cortex, outbound-only
 
 **Design (Dirk, 2026-12-13 later):**
 
 - **Brains runs on top of Cortex on a local machine**,
-  co-located with Cortex (Whisper/Chatterbox/Ollama) — the
-  brain and its primary AI stack are on the same local box, so
-  the primary path has no wide-area hop.
+  co-located with Cortex (Ollama, for its LLM) — the brain and
+  its primary LLM stack are on the same local box, so the
+  primary path has no wide-area hop. (Whisper/Chatterbox belong
+  to Axon's speech conversion since 2026-12-14, wherever that
+  module runs — `axon-decisions.md` S1.)
 - **Outbound only, no inbound ports for Brains.** Brains logs
   in to Axon outbound as clone participant(s) (hello
   `apikey + userid`, §2.3) and makes HTTPS calls out to
   this API for clone data (§3.2), balance check
   and usage reporting. Nothing connects *into* a Brains
   machine: no listening port, no port forwarding, NAT-friendly.
-- **Cloud backup is a local decision.** Grok/ElevenLabs backup
-  is called from Brains, spilled by **local load** on that
+- **Cloud backup is a local decision.** Grok LLM
+  backup is called from Brains, spilled by **local load** on that
   machine (its Cortex queue/GPU), subject to the consent flag
   stored in this API (§7.2). This API sees none of that
   traffic; it learns about it only from the usage report
-  (route included, §8.3).
+  (route included, §8.3). The same holds for any cloud speech
+  spill from Axon, reported by Axon.
 - **Multiple Brains machines, one reality.** Several local
   Brains machines can each host clones into the **same Axon
   reality**; clones from different machines hear and talk to
@@ -937,23 +997,27 @@ It describes intent, not the live PHP API — no `appapi`, `Api-Token` or
 method names. Treat it as vision input, not API truth. Where it
 conflicts with EgoLink, EgoLink wins. Note: the vault's "Brains"
 memory-RAG concept and Dirk's 2026-12-13 decisions to make
-**Brains** the separate AI project holding *all* AI (§5, §7)
+**Brains** the separate AI project (speech conversion moved to
+Axon 2026-12-14, §5, §7)
 point the same way, but the vault does not prove any Brains
 interface — Brains-facing API items in this document are
 design/MISSING until built.
 
 ## 7. How Axon and Brains integrate with the REAL API
 
-**Design (Dirk, 2026-12-13, completed later that day): Axon is
-voice communication only, Brains holds all AI, and this API is
+**Design (Dirk, 2026-12-13, completed later that day; speech
+amended 2026-12-14): Axon is voice communication plus shared
+speech conversion, Brains holds the clone intelligence
+(text-first), and this API is
 user stuff and sessions only.** Users and clones log in to Axon
 to communicate. A clone's brain (Brains, running locally on top
-of Cortex, outbound-only, §5) is a participant in Axon like a
-user: it logs in outbound, hears what Axon relays to it, does
-its STT/LLM/TTS in Brains against its co-located Cortex (or
-Grok/ElevenLabs backup by local load), and speaks back through
-Axon. Multiple Brains machines can host clones into the same
-reality. This API is the system of record
+of Cortex, outbound-only, §5) is a **text** participant in Axon
+like a user: it logs in outbound, receives as text what Axon
+transcribed from the humans in its hearing set, does its LLM in
+Brains against its co-located Cortex (or Grok backup
+by local load), and replies as text — Axon's TTS speaks the
+reply in the clone's voice when a human needs audio. Multiple
+Brains machines can host clones into the same reality. This API is the system of record
 (one `users` table — maintainer/clone/user rows — sessions,
 apitokens, worlds, credits, consent); it proxies no AI for
 anyone.
@@ -985,27 +1049,31 @@ updated for the Axon/Brains/API split:
    movement type 4 are the protocol work; EgoLink + Aura + Axon
    (+ Brains as a participant client) move together
    (`axon-design.md` §10, §15 step 1).
-4. **Brains does AI itself; this API is its record keeper.**
+4. **Brains does the LLM itself; this API is its record keeper.**
    A brain fetches its clone row/memory here (`presona`
    plus the §3.2 endpoints), assembles the prompt in Brains, and calls
-   Cortex/Grok/ElevenLabs from Brains with provider keys Brains
-   holds. Audio is PCM 16000 between Axon and Brains (§4.6);
-   Brains' STT/TTS edges handle it. Sentence pipelining and
-   latency work are Brains design (§5 pointer). The legacy PHP
+   Cortex/Grok from Brains with LLM provider keys Brains
+   holds. Audio is PCM 16000 between human clients and Axon only
+   (§4.6); Brains exchanges text with Axon — transcripts in,
+   replies out — and Axon's speech conversion handles the STT/TTS
+   edges and sentence pipelining. The legacy PHP
    AI endpoints (§4) are not the path for brains.
-5. **Provider keys live in Brains only.** Neither Axon nor this
-   API holds Cortex/Grok/ElevenLabs keys. Brains presents its
+5. **LLM provider keys live in Brains only; speech provider
+   keys/endpoints live in Axon's speech layer only.** This API
+   holds no provider keys. Brains presents its
    Api-Token to this API only for clone-row fetch, balance
    check and usage report (§5); Axon forwards the hello `apikey`
    transiently for resolve and must not retain, log or reuse
    it. The earlier per-session key handout guess stays dropped.
-6. **Credits: Brains checks, Brains reports, this API debits.**
+6. **Credits: Brains checks, two reporters report, this API debits.**
    Before spending, Brains checks the balance here (§8.3);
-   after AI use, Brains reports usage and this API debits the
-   maintainer behind the token (`usagereports.maintainerid`
-   payer, `cloneid` the clone row). Axon presence/relay
-   triggers no debit, and
-   human-only voice conversation in Axon costs no AI credits.
+   after the work, the worker reports it — Brains reports LLM
+   usage, Axon reports speech usage (STT/TTS) — and this API
+   debits the maintainer behind the token
+   (`usagereports.maintainerid` payer, `cloneid` the clone row).
+   Axon presence/relay itself triggers no debit, and
+   human-only voice conversation in Axon (no clone in the
+   hearing set, so no transcription) costs no AI credits.
    On insufficient credits **Brains handles it** — the clone
    goes quiet, says it cannot talk, or leaves, per
    maintainer/world policy **[DECISION]** — while Axon and the
@@ -1014,8 +1082,10 @@ updated for the Axon/Brains/API split:
    (§8, §12).
 7. **Transcripts/memory write-back is done by Brains** via
    the dedicated memory/transcript endpoints (§3.2, to
-   build). The brain writes back what it heard and said,
-   batched and at bye. **Axon writes no transcripts** and this
+   build). The brain writes back the transcript text it received
+   from Axon and the replies it sent (in text), batched and at
+   bye. **Axon produces the transcript text as STT output but
+   stores/writes no transcript records** and this
    API assembles no prompts from them.
 8. **Avatar bodies** are served by Womb or a separate
    file-storage service; this API holds only the avatar
@@ -1045,16 +1115,19 @@ Axon   -> API resolve user (apikey+userid) -> id, type, name, world, rules
                                                               [MISSING method, §2.3]
 Axon relays PCM 16000 voice between participants in each other's
 hearing set (rooms/distance rules); no AI, no credits, no transcripts
-brain hears human/clone PCM via Axon
+Axon transcribes human PCM once per speaker (clones hear text)
 brain  -> API clone row + memory recall (clone row, memory, consent)
                         [HTTPS out from local Brains machine,
                          Api-Token + userid, §3, §5]
 brain  -> API balance check                      [Api-Token, §8.3]
-brain  -> co-located Cortex locally, or Grok/ElevenLabs backup
-          from Brains by local load (STT/LLM/TTS, prompt
-          assembled in Brains, provider keys in Brains)  [§5]
-brain  -> Axon PCM 16000 as the clone; Axon relays to hearing set
-brain  -> API usage report -> API debits maintainer [MISSING, §8.3]
+brain  -> co-located Cortex locally, or Grok backup
+          from Brains by local load (LLM only, prompt
+          assembled in Brains, LLM provider keys in Brains)  [§5]
+Axon   -> brain: transcript text (speaker identified, once per speaker)
+brain  -> Axon clone reply as text; Axon TTS speaks it in the
+          clone's voice if a human is in the hearing set
+Axon   -> API speech usage report (STT/TTS) -> debit  [MISSING, §8.3]
+brain  -> API LLM usage report -> API debits maintainer [MISSING, §8.3]
 brain  -> API memory/transcript append           [batched + at bye]
 human/brain -> Axon bye type 6 (empty payload)
 ```
@@ -1068,12 +1141,19 @@ provider traffic crosses this API at any point.
 
 Axon:
 
-- No STT, LLM or TTS calls; no provider keys; no prompt assembly.
-- No credit checks or debits; presence and relay are not metered.
-- No transcripts, no memory write-back, no conversation content
-  stored for AI.
-- No persona/voice/avatar data beyond the resolved row's
-  id/type/name, world and rules from user resolve.
+- No LLM calls and no prompt assembly; **STT/TTS are its own
+  shared speech conversion** (2026-12-14), with speech provider
+  credentials held there if a cloud speech service is used —
+  no LLM provider keys.
+- No credit checks or debits of its own; presence and relay are
+  not metered, but its speech work (STT/TTS) is reported to this
+  API for debit (§8.3).
+- No transcript records, no memory write-back, no conversation
+  content stored for AI — transcript text goes to the clones in
+  the hearing set and is gone.
+- No persona/avatar data, and no voice data beyond the resolved
+  clone row's `voiceid`/`voicesampleref` + `consentcloud`
+  (§3.2), world and rules from user resolve.
 
 This API:
 
@@ -1085,23 +1165,27 @@ This API:
 - No routing decisions; it stores the consent flag Brains
   enforces (§7.2).
 
-Everything AI on those lists is Brains' job. If a future
-feature seems to need AI inside Axon or this API, it belongs in
-Brains as a participant instead.
+Everything intelligent on those lists is Brains' job; speech
+conversion is Axon's. If a future feature seems to need an LLM
+inside Axon or this API, it belongs in Brains as a participant
+instead.
 
 ### 7.2 Privacy: when human voice reaches AI, and where clone data goes
 
-Because Axon has no AI, **a human's voice in Axon reaches AI
-only through a clone brain in the hearing set**: if no brain can
-hear you (no clone present, different room, out of range), no
-STT, no transcript and no memory write-back happens — Axon
-merely relayed voice to the humans who could hear it. If a
-clone brain *can* hear you, that brain may transcribe what you
-say, answer, and remember it (§3.2, §7 point 7).
+Because clones only ever receive text, **a human's voice in
+Axon reaches a clone only through Axon's shared STT, and only
+if a clone is in the hearing set**: if no clone can hear you
+(no clone present, different room, out of range), no STT, no
+transcript and no memory write-back happens — Axon merely
+relayed voice to the humans who could hear it. If a clone *can*
+hear you, Axon transcribes you **once** (never per clone),
+preserving who spoke, and delivers the text to the clones in
+the hearing set; a brain may then answer and remember it
+(§3.2, §7 point 7).
 
 And because this API has no AI, **clone data leaves to cloud
 providers from Brains, not from here**: when Brains routes to
-Grok/ElevenLabs instead of Cortex, the assembled prompt —
+Grok instead of Cortex, the assembled prompt —
 personality, memories, conversation, heard voice — leaves
 Yvonta hardware from Brains. The split of responsibility:
 
@@ -1112,7 +1196,7 @@ Yvonta hardware from Brains. The split of responsibility:
   maintainer-visible.
 - **Enforced in Brains' routing**: Brains reads the flag with
   the clone row (§5) and must not send a no-cloud clone's
-  data to Grok/ElevenLabs even under load. This API cannot
+  data to Grok even under load. This API cannot
   enforce it — it never sees the provider traffic — so the
   flag read must be part of Brains' clone-data fetch, cached
   no longer than **[DECISION]**.
@@ -1138,11 +1222,11 @@ developers that wanting to build an app for Unity/Yvonta API." The
 metering half exists (`balance` returns a `long`, §3.1); the buying
 half does not. Design below; note who pays: the **maintainer**
 (the developer/app, a `users` row with `type=maintainer`) is
-the paying customer, and **AI usage reported by Brains debits
-that maintainer's `balancecredits`** (§5, §7) — this
-API meters nothing itself, it only checks balance beforehand
-and debits on Brains' report — while Axon presence/relay
-debits nothing, there being no AI in Axon to meter.
+the paying customer, and **usage reported by Brains (LLM) and
+by Axon (speech: STT/TTS) debits that maintainer's
+`balancecredits`** (§5, §7) — this API meters nothing itself,
+it only checks balance beforehand and debits on the reporters'
+reports — while Axon presence/relay debits nothing.
 
 ### 8.1 Accounts and tokens
 
@@ -1171,8 +1255,10 @@ debits nothing, there being no AI in Axon to meter.
   local Brains machine (§5), and presents it with the clone's
   `userid` on clone-data fetch, balance check and usage
   report. A clone brain logged in to Axon around the clock
-  spends credits only when it actually does AI work in Brains
-  (hears, thinks, speaks); idle presence in Axon is free of AI
+  spends credits only when work is actually done for it —
+  LLM work in Brains (thinks) and speech work in Axon (a human
+  in its hearing set is transcribed; its reply is synthesised
+  when a human hears it); idle presence in Axon is free of AI
   credits. The token Brains presents determines which
   maintainer's balance a resident clone drains — normally
   the maintainer/world owner who deployed the clone
@@ -1205,10 +1291,13 @@ debits nothing, there being no AI in Axon to meter.
 
 ### 8.3 Metering and debiting
 
-Charge per usage type as **reported by Brains**, same price
+Charge per usage type as **reported by whoever did the work —
+Brains for LLM, Axon for STT/TTS** — same price
 regardless of Cortex/cloud route unless Dirk decides otherwise
 (the route is in the usage report, so route-dependent pricing
-stays possible):
+stays possible). Units follow the existing datamodel style
+(`stage` + `units` in `usagereports`): `stt` units are seconds
+(sttseconds), `tts` units are characters (ttscharacters):
 
 | Usage | Unit | Credits (placeholder — Dirk fills) |
 |---|---|---|
@@ -1224,21 +1313,25 @@ stays possible):
 credits with pack pricing. Pricing must cover cloud-backup cost at
 worst-case routing, not just Cortex cost.
 
-- **Check before spending, report after (Brains-facing, §5):**
-  Brains checks the balance via this API before provider spend
+- **Check before spending, report after (§5):**
+  Brains checks the balance via this API before LLM spend
   — plain `balance` read, no reservations (simplified data
-  model, datamodel §3.7). After the AI
-  work, Brains reports actual usage; this API debits. A failed
+  model, datamodel §3.7). After the work, the worker reports
+  actual usage (Brains: LLM; Axon: speech it performed for a
+  conversation Brains is driving); this API debits. A failed
   provider request is simply not reported (or reported as
   zero) — it never debits.
 - **Usage report (MISSING, to build):** authenticated by
   Api-Token + `userid`, originating outbound from a local
-  Brains machine (§5); stored in `usagereports` with
+  Brains machine (§5) or from Axon for its speech reports;
+  stored in `usagereports` with
   `maintainerid` (payer, from the token) and `cloneid` (the
   clone row); carries request id, stage
   (STT/LLM/TTS/voice-clone), units, route (Cortex/cloud) and
-  timestamp. **Idempotent per request id** — a Brains machine
-  retrying after an outage must never double-debit; late
+  timestamp. **Idempotent per request id, one reporter per
+  stage** — a retry after an outage must never double-debit,
+  and LLM and speech reports for the same turn are separate
+  rows, never the same stage twice; late
   reports (machine was offline) are accepted and debited when
   they arrive **[DECISION: how late, and what happens if the
   balance went negative meanwhile]**.
@@ -1288,11 +1381,12 @@ worst-case routing, not just Cortex cost.
   the SDK going forward talks users (all three types)/credits
   to this API
   and voice to Axon.
-- **Brains integration:** a brain's realtime voice is metered
-  STT+LLM+TTS via Brains' usage reports (§8.3); no free lane
-  for resident clones, and no debit at all from Axon —
-  human-only voice in Axon, and a clone merely being present,
-  cost no AI credits. Dashboard usage should split out
+- **Brains/Axon integration:** a clone conversation is metered
+  in two reports — LLM via Brains, STT/TTS via Axon (§8.3); no
+  free lane for resident clones, and no debit for Axon
+  presence/relay itself — human-only voice in Axon (no clone
+  in the hearing set), clone-to-clone text, and a clone merely
+  being present, cost no speech credits. Dashboard usage should split out
   per-clone/per-brain (and per Brains machine) spend so a
   maintainer can see what each resident clone costs
   **[DECISION: granularity]**.
@@ -1359,18 +1453,23 @@ balance check, usage report (§5).
    datamodel §3.6: JSON geometry, draft/publish, validation,
    ETag fetch) for Axon's presence/hearing enforcement;
    consent/recording policy data for
-   voice reaching a brain (§7.2). No Axon-AI pieces exist:
-   Axon gets no AI endpoints, no credit path, no transcript
-   path.
-8. **Migrate the AI endpoints out** (§4): `llm.php`, `tts.php`,
-   STT and voice cloning move to Brains (local, on Cortex,
-   §5); deprecate the PHP endpoints on a schedule shipped
+   voice reaching a clone (§7.2), plus the clone voice subset
+   in user resolve (§3.2). No Axon-LLM pieces exist in this API:
+   Axon gets no LLM endpoints, no credit path of its own, no
+   transcript path — only resolve and its speech usage-report
+   endpoint.
+8. **Migrate the AI endpoints out** (§4): `llm.php` moves to
+   Brains (local, on Cortex, §5); `tts.php`/STT move to Axon's
+   speech conversion; voice cloning stays one-off provider work.
+   Deprecate the PHP endpoints on a schedule shipped
    EgoLink builds can survive, then remove them. Until removal
    they are legacy: bugfix only, no new capability (no PCM
-   16000, no new providers) — that work goes in Brains.
+   16000, no new providers) — that work goes in Brains (LLM) or
+   Axon (speech).
    Routing/latency/prompt-assembly design likewise lives in
    Brains now (§5 pointer); nothing of it is API finishing
-   work except storing the consent flag Brains enforces.
+   work except storing the consent flag Brains (LLM) and Axon
+   (speech) enforce.
 9. **Consistency pass**: error shapes (`code/message/data`
    everywhere), `presona` spelling kept or migrated with
    aliases, legacy remote-storage methods removed (§3.3),
@@ -1482,11 +1581,13 @@ For future C# work in Dirk's projects, match EgoLink:
    hand, another client?
 5. Credits (§8): payment provider Mollie or Stripe? Credit unit and
    price table? Free test credits amount? Cloud-routed usage (as
-   reported by Brains) same price or more? Credit expiry?
-6. Brains-facing metering (§5, §8.3): plain balance check +
+   reported by Brains for LLM, by Axon for speech) same price or
+   more? Credit expiry?
+6. Metering (§5, §8.3): plain balance check +
    report-after is the design (datamodel §3.7). Usage-report
-   schema and how late
-   a report from an offline Brains machine may arrive; what if
+   schema (two reporters since 2026-12-14: Brains = LLM,
+   Axon = STT/TTS, one reporter per stage) and how late
+   a report from an offline machine may arrive; what if
    the balance went negative meanwhile? Under-reporting trust
    model if outside developers run Brains machines?
 7. Cloud-routing consent (§7.2): default opt-in or opt-out per
@@ -1528,10 +1629,12 @@ For future C# work in Dirk's projects, match EgoLink:
 13. Legacy AI endpoint migration (§4, §9 step 8): deprecation
     schedule for `llm.php`/`tts.php`/STT/voice-cloning, and what
     shipped EgoLink builds do when they go away — SDK update
-    pointing at Brains, hard cutoff, or a thin compatibility
-    shim (and if a shim, where does it live — not in this API)?
-14. Credits for resident clones (§7, §8): a brain spends only
-    when it hears/thinks/speaks — is idle presence really free,
+    pointing at Brains (LLM) / Axon speech (TTS/STT), hard cutoff,
+    or a thin compatibility shim (and if a shim, where does it
+    live — not in this API)?
+14. Credits for resident clones (§7, §8): spend happens only
+    when a clone thinks (LLM, Brains) or speech work is done for
+    it (STT/TTS, Axon; clone-to-clone text costs LLM only) — is idle presence really free,
     or is there a separate hosting/presence charge outside AI
     credits? Which maintainer does a resident clone spend
     (its `ownerid`/world owner only, or ever a visiting
@@ -1541,7 +1644,7 @@ For future C# work in Dirk's projects, match EgoLink:
     by whom, per clone/world/maintainer? Per-clone/per-machine
     spend visibility granularity in the dashboard?
 15. Consent/recording policy (§7.2): how is it disclosed that
-    resident clone brains can hear, transcribe and remember —
+    resident clones can hear (via Axon's STT), and remember —
     world-level notice, per-user opt-in, brain-free rooms?
     Transcript/memory retention, who may read a clone's
     memories of a user, and deletion rights?

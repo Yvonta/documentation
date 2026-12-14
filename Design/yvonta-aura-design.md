@@ -4,7 +4,22 @@
 **Status:** Design for review — Dirk reads, fine-tunes and approves
 step by step before developing further. No building is authorised
 by this document.
-**Date:** 2026-12-13
+**Date:** 2026-12-13; revised 2026-12-14
+
+> **Revision note — 2026-12-14 (Dirk's speech amendment, supersedes
+> the 2026-12-13 text where they differ).** Only human users need
+> audio; clones communicate by text. **Axon gains shared speech
+> conversion (STT/TTS)** while keeping presence, rooms and spatial
+> relay — that is not general AI; LLM/persona/memory/autonomy stay
+> in Brains. Aura remains an audio client for humans: it captures
+> and sends PCM (type 2), receives PCM (type 2) with the spatial
+> mix, receives type 1 text (Axon's STT text of human speech, and
+> clone reply text as subtitles), type 3 endstream, type 4
+> movement, type 5 hello, type 6 bye. Aura does **not** transcribe
+> or generate subtitles locally. The clone speech Aura plays is
+> Axon's TTS of Brains' text, and lip-sync stays audio-derived
+> from the received PCM. Brains no longer sends PCM for normal
+> conversations.
 **Companion documents:** `axon-design.md` (Axon voice server,
 presence, rooms, Brains contract), `yvonta-api-design.md`
 (Yvonta API as reverse-engineered from EgoLink),
@@ -12,23 +27,31 @@ presence, rooms, Brains contract), `yvonta-api-design.md`
 Where those documents already decided something, this document
 uses it and does not re-decide it.
 
-> **Fixed architecture (Dirk, 2026-12-13).** **Axon is a
-> voice-communication server only — no AI in Axon.** Users and
-> clones log in to Axon to communicate: hello type 5 with
-> `apikey + userid`, bye type 6 with empty payload, movement
-> intent type 4, PCM 16000 voice, rooms as hard audio
-> boundaries, spatial volume by distance. **The Yvonta API has
-> no AI either** — user stuff and sessions only: one `users`
-> table (`type` maintainer/clone/user), Api-Tokens, `userid`
-> login tokens, sessions, worlds/maps, credits, consent.
-> **All AI is Brains**: a clone's brain runs on a local machine
-> on top of Cortex, logs in to Axon as a participant with the
-> clone's own `apikey + userid`, calls Cortex/Grok/ElevenLabs
-> directly, and reports usage to the API. **Womb** makes the
-> body: rigged GLB avatars with visemes and blink morphs, plus
-> wearables (hair, clothing, shoes, glasses). Aura is the
-> client a human holds: it renders, listens, speaks, moves —
-> and thinks nothing on the clone's behalf.
+> **Fixed architecture (Dirk, 2026-12-13; speech amendment
+> 2026-12-14).** **Axon is the voice-communication server plus
+> the shared speech conversion (STT/TTS)** — no LLM or other
+> thinking in Axon. Users and clones log in to Axon to
+> communicate: hello type 5 with `apikey + userid`, bye type 6
+> with empty payload, movement intent type 4, PCM 16000 voice
+> for humans, text for clones, rooms as hard audio boundaries,
+> spatial volume by distance. Human-to-human PCM is relayed
+> directly, with no STT unless a clone, subtitles or a transcript
+> require it; Axon transcribes a human speaker once per utterance
+> (never per clone) and synthesises a clone utterance once per
+> voice, only when a human is in the hearing set. **The Yvonta
+> API has no AI either** — user stuff and sessions only: one
+> `users` table (`type` maintainer/clone/user), Api-Tokens,
+> `userid` login tokens, sessions, worlds/maps, credits, consent.
+> **All thinking is Brains, in text**: a clone's brain runs on a
+> local machine on top of Cortex, logs in to Axon as a
+> participant with the clone's own `apikey + userid`, receives
+> speech as text, calls Ollama/Grok (LLM only) directly, replies
+> in text sentence by sentence, and reports LLM usage to the API.
+> **Womb** makes the body: rigged GLB avatars with visemes and
+> blink morphs, plus wearables (hair, clothing, shoes, glasses).
+> Aura is the client a human holds: it renders, listens, speaks,
+> moves — and thinks and transcribes nothing on the clone's
+> behalf.
 
 > **`userid` terminology.** In the hello packet, `userid` is
 > the login token (`char[128]`) identifying the end user within
@@ -60,9 +83,12 @@ It is the human's side of the ecosystem:
 - **Yvonta API** remembers who everyone is (maintainer / clone /
   user), who may talk to whom, which worlds exist, and who pays.
 - **Axon** is the room and the air in it: presence, movement,
-  rooms, spatial voice relay. No AI.
+  rooms, spatial voice relay — plus the room's shared STT/TTS,
+  done once per utterance for everyone in it. No thinking.
 - **Brains** is the mind: each clone's brain joins Axon as a
-  participant and does all STT/LLM/TTS itself.
+  text participant and does all the LLM thinking itself; it
+  neither transcribes nor synthesises speech in normal
+  conversations.
 - **Womb** makes bodies: GLB avatars and wearables.
 - **Aura** is the eyes, ears, mouth and legs of the human
   participant — plus the face the human sees.
@@ -90,8 +116,9 @@ It is the human's side of the ecosystem:
 
 ### 1.2 What Aura is not
 
-- **Not an AI.** No STT, LLM or TTS in Aura, no provider keys,
-  no prompt assembly, no persona logic. If the clone's brain is
+- **Not an AI, and not a speech converter.** No STT, LLM or TTS
+  in Aura, no provider keys, no prompt assembly, no persona
+  logic, no locally generated subtitles. If the clone's brain is
   not in the room, Aura does not improvise one locally. (The
   public README still says Axon "handles the AI persona logic" —
   that sentence is stale under the 2026-12-13 split and should
@@ -364,19 +391,22 @@ signature, never competing with the face.
 - **The clone listens, thinks, speaks.** State comes from the
   brain via Axon participant state (§6.6): listening (attentive
   idle, gaze at you), thinking (gaze slightly away, still —
-  not frozen), speaking (viseme lip-sync from its voice,
-  subtitles in step). Answer latency target under ~1 s is
-  Brains' budget; Aura's job is to make the wait legible, not
-  to hide it with filler.
-- **Barge-in.** Start talking and the clone stops: Aura sends
-  your voice immediately (Axon relays; Brains arbitrates and
-  aborts its TTS). Aura also ducks local playback of the clone
-  while you speak, so you are not shouting over it (§10.4).
-- **Subtitles** for the clone's speech (sent by the brain as
-  chat type 1, §6.5) and optionally for your own speech if a
-  brain/client STT provides it — Aura itself transcribes
-  nothing. Subtitles can be turned off; text size is a setting
-  (§15).
+  not frozen), speaking (viseme lip-sync from its voice — Axon's
+  TTS of the brain's text — subtitles in step). Answer latency
+  target under ~1 s is Brains'/Axon's shared budget; Aura's job
+  is to make the wait legible, not to hide it with filler.
+- **Barge-in.** Start talking while the clone is audible and
+  the clone stops: Aura simply keeps sending your PCM and its
+  endstream (type 3) — it does not stop sending or wait.
+  **Axon stops the clone's TTS and notifies Brains**, which
+  truncates its turn. Aura also ducks local playback of the
+  clone while you speak, so you are not shouting over it (§10.4).
+- **Subtitles** arrive as chat type 1 (§6.5): the clone's reply
+  text (Brains' text, the same text Axon voices) and, where a
+  clone/subtitles/transcript require it, Axon's STT text of
+  human speech. Aura itself transcribes nothing and generates
+  no subtitles locally. Subtitles can be turned off; text size
+  is a setting (§15).
 - **Typed chat** is always available (accessibility, noisy
   room, no mic): type, send as chat type 1 into the hearing
   set. The clone answers by voice and subtitle.
@@ -432,8 +462,8 @@ signature, never competing with the face.
 ### 3.7 Subtitles and the FFT visual
 
 - Subtitles: per-speaker, name-prefixed in group settings,
-  timed to the voice as closely as the brain's text allows
-  (§11.3). History scrollback is a setting; default shows the
+  timed to the voice as closely as Axon's sentence-by-sentence
+  TTS of the brain's text allows (§11.3). History scrollback is a setting; default shows the
   current line plus the previous one.
 - FFT: Aura's existing spectrum visual, driven by the mixed
   output (or the focused speaker in one-to-one). It is a
@@ -530,13 +560,17 @@ language, not a rename order.
   (voice relay,    (users/sessions,   (body + wearables,
    presence)        worlds, credits)   avatar reference)
        ▲
-       │ brain joins as participant (not Aura's concern)
-     BRAINS ── Cortex / Grok / ElevenLabs
+       │ brain joins as text participant (not Aura's concern)
+     BRAINS ── Ollama / Grok (LLM only)
+     AXON speech ── Whisper / Chatterbox (local or shared Cortex
+                    speech service; Aura never talks to it)
 ```
 
 Aura has exactly three network peers: Axon (live), Yvonta API
 (records), Womb/file service (bodies). It never talks to
-Cortex, Grok or ElevenLabs, and holds no provider keys.
+Cortex, Grok or ElevenLabs — including for speech: all STT/TTS
+for its conversations happens inside Axon's speech
+responsibility — and holds no provider keys.
 
 ### 5.2 Modules — existing and proposed
 
@@ -631,8 +665,8 @@ bytes; whether Aura/Axon pad or send exact length is a
 | Type | Name | Aura sends | Aura receives |
 |---|---|---|---|
 | 0 | `BUSPACKAGEMT_NONE` | — | ignore |
-| 1 | `BUSPACKAGEMT_CHAT` | typed chat; own subtitle if ever produced locally | subtitles/chat from hearing set, with speaker id |
-| 2 | `BUSPACKAGEMT_PCM` | mic PCM 16000 chunks | per-speaker PCM 16000, gain already applied by Axon |
+| 1 | `BUSPACKAGEMT_CHAT` | typed chat only (Aura produces no subtitles locally) | clone reply text, typed chat, and Axon STT text of human speech, from hearing set, with speaker id |
+| 2 | `BUSPACKAGEMT_PCM` | mic PCM 16000 chunks | per-speaker PCM 16000 (human speech, and Axon TTS of clone text), gain already applied by Axon |
 | 3 | `BUSPACKAGEMT_ENDSTREAM` | end-of-speech (PTT release / VAD end) | speaker stopped; close that speaker's utterance |
 | 4 | `BUSPACKAGEMT_MOVEMENT` | movement intent | nearby participant state list |
 | 5 | `BUSPACKAGEMT_HELLO` | `apikey[128] + userid[128]`, first package, exactly 256 bytes | — |
@@ -720,15 +754,25 @@ path, and the persona list is honest about it.
   drops oldest audio rather than delaying (§10.3).
 - End-of-speech (type 3) is sent on PTT release and VAD end;
   received type 3 closes that speaker's subtitle line and
-  returns its avatar to listening idle. It has no STT meaning
-  in Aura or Axon; brains use it for turn detection.
+  returns its avatar to listening idle. In Aura it is a display
+  signal only. In Axon it closes the speaker's utterance for
+  the shared STT (final text then triggers Brains); Brains
+  itself receives text, not this marker's audio meaning.
+- No clone PCM arrives in the normal design: a clone's audible
+  speech is always Axon TTS (type 2 sourced by Axon from
+  Brains' type 1 text). Aura treats any PCM stream by its
+  speaker sub-header, whoever the speaker is.
 
 ### 6.5 Chat and subtitles (type 1)
 
 - Received chat is relayed by Axon to the hearing set only —
-  same room rule as voice. Subtitles originate in Brains
-  (clone speech) or clients (typed chat); Aura generates no
-  subtitles and transcribes nothing.
+  same room rule as voice. Type 1 text in a conversation is:
+  **clone reply text** from Brains (shown as that clone's
+  subtitles, and the exact text Axon synthesises for human
+  listeners), **typed chat** from clients, and **Axon's STT
+  text of human speech** where a clone, subtitles or a
+  transcript require it. Aura generates no subtitles and
+  transcribes nothing locally for this design.
 - Chat payload needs speaker id + kind (subtitle vs typed)
   **[DECISION]** sub-header vs JSON for type 1 — proposal:
   same fixed sub-header shape as PCM for speaker id, UTF-8
@@ -736,7 +780,7 @@ path, and the persona list is honest about it.
 - Aura sends typed chat the same way. Own typed line echoes
   locally immediately; Aura does not wait for relay-back.
 
-### 6.6 Participant state (listening / thinking / speaking)
+ Participant state (listening / thinking / speaking)
 
 Animation state rides movement updates (§6.3) and, for
 one-to-one where nobody moves, a control package **[DECISION]**.
@@ -1032,9 +1076,10 @@ gain, identical in Aura and EgoLink, by design.
 
 ### 10.4 Echo and feedback
 
-The clone's voice out of loudspeakers into the open mic is the
-classic failure: Brains hears itself, barge-in triggers on its
-own speech. Layered defence, in order:
+The clone's voice (Axon's TTS) out of loudspeakers into the open
+mic is the classic failure: Axon transcribes its own clone back,
+Brains receives that as user speech, and barge-in triggers on the
+clone's own speech. Layered defence, in order:
 
 1. **Headphones prompt** when output is loudspeakers (§3.1).
 2. **Ducking:** while the user speaks (PTT/VAD), local playback
@@ -1047,9 +1092,10 @@ own speech. Layered defence, in order:
    proposal — measure 1–3 first, adopt AEC only if barge-in on
    speakers must work hands-free.
 
-Aura never sends its own playback back as mic audio knowingly;
-what Brains does with echo it receives is Brains' barge-in
-design, but Aura must not make it impossible.
+Aura never sends its own playback back as mic audio knowingly.
+Barge-in itself is Axon's job (stop the TTS, notify Brains,
+§3.4); Aura's job is only to keep sending its PCM/endstream
+honestly and not make echo inevitable.
 
 ### 10.5 FFT and levels
 
@@ -1062,29 +1108,26 @@ capped so FFT never starves rendering on Android.
 
 ## 11. Lip-sync, face and idle life
 
-### 11.1 Decision: audio-derived first, Brains metadata as enhancement
+### 11.1 Decision (settled): lip-sync is audio-derived from received PCM
 
-**[DECISION] — proposal, with reasoning.** Aura already does
-vowel-based lip-sync from received audio, and EgoLink estimates
-mouth vowel from RMS/peak locally. That works for *every*
-speaker — clone brains, human users, future clients — with no
-protocol change, and it cannot desync from the voice the user
-actually hears, because it is derived from that voice.
+Aura does vowel-based lip-sync from the audio it actually
+receives, and EgoLink estimates mouth vowel from RMS/peak
+locally. That works for *every* audible speaker — human users
+and clones alike (a clone's audible voice is Axon's TTS PCM) —
+with no protocol change, and it cannot desync from the voice the
+user actually hears, because it is derived from that voice.
 
-Brains *could* send viseme timing metadata alongside TTS audio
-(it knows the text and phonemes), which would be more accurate
-— but it only exists for clone speech, adds a protocol surface
-(type 7+), a sync problem (metadata vs jitter-buffered audio),
-and a failure mode where mouth and voice disagree.
+**Settled 2026-12-14 and no longer open:** there is no Brains
+viseme/metadata stream in this design. Brains sends text only;
+it has no TTS timing or phoneme metadata to send, because it
+does not synthesise the speech. Any earlier proposal of
+"subtitles/metadata from Brains' TTS" or "PCM from the clone"
+is superseded. Lip-sync in Aura is audio-derived from received
+PCM, full stop; revisit only if audio-derived quality is judged
+insufficient on Womb faces, and then the metadata source would
+be Axon's speech conversion, not Brains.
 
-Proposal: **v1 lip-sync is audio-derived in Aura for all
-speakers.** Brains metadata, if it comes, arrives as an
-optional enhancement stream that Aura may blend when present
-and in sync, and ignore when absent — never a requirement for
-a moving mouth. Revisit only if audio-derived quality is
-judged insufficient on Womb faces.
-
-### 11.2 Viseme mapping
+ Viseme mapping
 
 - Per-speaker analysis of the jitter-buffered stream (so mouth
   matches heard audio): volume envelope + vowel estimation
@@ -1099,12 +1142,11 @@ judged insufficient on Womb faces.
 
 ### 11.3 Subtitle timing
 
-Brain subtitles (chat type 1) are displayed on arrival,
-aligned to the start of the corresponding voice where the
-brain sends text before/with audio. Aura does not word-time
-subtitles in v1; sentence-level display with the voice is
-enough, and honest. **[DECISION]** if Brains later sends
-word timings with the metadata stream (§11.1).
+Clone subtitles (chat type 1 — Brains' reply text) are displayed
+on arrival, aligned to the start of the corresponding Axon TTS
+voice as closely as Axon's sentence-by-sentence synthesis
+allows. Aura does not word-time subtitles in v1; sentence-level
+display with the voice is enough, and honest.
 
 ### 11.4 Blink, gaze, idle
 
@@ -1268,15 +1310,17 @@ for the maintainer; user settings never write there.
 - **Who can hear me:** hearing-set names / room name (§3.6),
   updated as people move. If nobody can hear you, Aura says so
   before you talk to an empty room.
-- **Clone listening/transcribing:** when a brain signals
-  recording/transcription/remembering (control package,
-  `axon-design.md` §11), Aura shows it on that clone and in
-  the room header. The honest limit, stated in help text: the
-  indicator is as truthful as the brain; the architecture
-  guarantee is the hearing set — no brain in the room, no AI
-  hears you.
+- **Clone listening/transcribing:** when a clone in the room
+  may be receiving your speech as text and remembering it
+  (signalled via control package), Aura shows it on that clone
+  and in the room header. The transcription itself is Axon's
+  shared STT; remembering is the brain's. The honest limit,
+  stated in help text: the indicator is as truthful as the
+  signal; the architecture guarantee is the hearing set — no
+  clone in the room, no transcription for a clone happens.
 - **Consent surfaces:** cloud-routing and recording consent
-  live in the API and are enforced by Brains; Aura displays
+  live in the API and are enforced by Brains (cloud LLM) and by
+  Axon's speech routing (any cloud speech processing); Aura displays
   the clone's consent state where the API exposes it and links
   to where owners change it. Aura never asks consent on
   Brains' behalf mid-conversation **[DECISION]** first-talk
@@ -1322,8 +1366,13 @@ for the maintainer; user settings never write there.
   hello/welcome/refusal, two fake participants talking
   (per-speaker PCM + subtitles + end-of-speech), movement
   nearby updates, room hearing-set changes, reconnect, bye.
-  A scripted fake brain (canned PCM + subtitles + state)
-  proves the clone-as-participant path before real Brains.
+  A scripted fake brain (canned reply **text** + state — no PCM;
+  Axon's speech conversion voices it) proves the
+  clone-as-participant path before real Brains. Tests also cover
+  the text paths: Axon STT text arriving as type 1 subtitles,
+  clone text with no human in the hearing set producing no PCM,
+  and barge-in (Aura keeps sending PCM/endstream; the clone's
+  TTS stream stops).
 - **Audio:** loopback latency measurement (capture→package,
   package→playback), echo/ducking checks on speakers, device
   switching, Android routing/interruption.
@@ -1353,14 +1402,16 @@ the step says so; Aura runs after every step.**
 
 In: login (or dev credential until issuance lands), persona
 list from API/mock, join one-to-one, hello/bye with real
-credentials, per-speaker PCM + subtitles, PTT/VAD, echo
-ducking, Womb body or built-in shell with placeholder fallback,
-audio-derived lip-sync + blink, reconnect, plain-words errors,
-Linux first, Android conversation parity.
+credentials, per-speaker PCM (human + Axon TTS) + type 1
+subtitles, PTT/VAD, barge-in via Axon, echo ducking, Womb body
+or built-in shell with placeholder fallback, audio-derived
+lip-sync + blink, reconnect, plain-words errors, Linux first,
+Android conversation parity.
 
 Out of MVP: worlds/movement (needs Axon presence), wardrobe,
-pairing QR (needs API endpoint), AEC library, Brains viseme
-metadata, multi-account, credit purchase in-app.
+pairing QR (needs API endpoint), AEC library, any viseme
+metadata stream (settled out, §11.1), multi-account, credit
+purchase in-app.
 
 ### 18.2 Steps (proposed order)
 
@@ -1386,7 +1437,7 @@ metadata, multi-account, credit purchase in-app.
    participants + avatar refs, scene/map load, rooms +
    hearing indicator, spatial fade. (After Axon presence.)
 8. **Later:** wardrobe, pairing, AEC if measured necessary,
-   panning, Brains metadata blend, first-person, themes.
+   panning, first-person, themes.
 
 ### 18.3 Later, explicitly
 
@@ -1394,7 +1445,8 @@ Resident-clone visiting at scale, group conversation UI
 refinements, world creation/editing (not Aura), avatar
 creation (Birth/Womb), developer embedding (EgoLink's job),
 UDP voice (only on measurement, Axon decision), LCUS relay
-productisation **[DECISION]**.
+productisation **[DECISION]**. (No longer listed: a Brains
+metadata blend — settled out on 2026-12-14, §11.1.)
 
 ---
 
@@ -1424,12 +1476,14 @@ Also from the Axon-side review, Aura-adjacent: consistent
 
 ## 20. Decisions for Dirk
 
-Already decided elsewhere (not re-asked): Axon voice-only /
-API no-AI / Brains all-AI; hello `apikey + userid`, bye type 6
-empty; PCM 16000; movement authority in Axon, nearby-only
-updates; rooms hard audio boundaries; gain per recipient in
-Axon; coding style (§5.3); build order API → Axon → Brains →
-Womb → Aura.
+Already decided elsewhere (not re-asked): Axon voice +
+shared speech conversion / API no-AI / Brains all thinking, in
+text (2026-12-14); lip-sync audio-derived from received PCM,
+with no Brains metadata stream (§11.1); hello
+`apikey + userid`, bye type 6 empty; PCM 16000; movement
+authority in Axon, nearby-only updates; rooms hard audio
+boundaries; gain per recipient in Axon; coding style (§5.3);
+build order API → Axon → Brains → Womb → Aura.
 
 Open, in the order they block Aura steps. Each has a proposal
 so "ok" is enough.
@@ -1442,9 +1496,6 @@ so "ok" is enough.
    first, pairing code/QR second (proposal); registration in
    Aura or website-only (proposal: website-only v1).
    Dirk:
-3. **Lip-sync source** (§11.1): audio-derived in Aura for all
-   speakers in v1; Brains viseme metadata optional later
-   (proposal). Dirk:
 4. **PTT vs VAD defaults** (§10.1): PTT Linux, VAD Android,
    both switchable (proposal). Dirk:
 5. **Echo strategy** (§10.4): headphones prompt + ducking +
@@ -1501,11 +1552,12 @@ so "ok" is enough.
 | `clonewomb`/`wombclient` delivered, mock-tested, not integrated in full Aura build | Proven | Step-1 delivery + `INTEGRATION.md` |
 | Womb wearable API (hair/clothing/shoes/glasses, catalogue, cache) | Proven | Wearable API delivery 2026-12-10 |
 | API methods `login/register/logout/isloggedin/balance/userstats/presona`, double error convention, `Api-Token` + `sessionid` | Proven (client-side) | EgoLink via `yvonta-api-design.md` §3.1 |
-| Axon voice-only, API no-AI, Brains all-AI, hello/bye/PCM 16000, rooms, spatial gain, movement authority | Designed (Dirk, 2026-12-13) | `axon-design.md`, `axon-decisions.md` |
+| Axon voice + shared STT/TTS, API no-AI, Brains all thinking in text, hello/bye/PCM 16000, rooms, spatial gain, movement authority | Designed (Dirk, 2026-12-13; speech amendment 2026-12-14) | This document §6; ecosystem design §2.1 (companion Axon documents predate the amendment) |
 | One `users` table maintainer/clone/user; avatar reference fields; worlds/maps records | Designed, not in code | `yvonta-api-datamodel.md` |
 | Brains repo has code | **False today** — README only, 1 commit | Public repo, checked 2026-12-13 |
 | Clone/world list, join/placement, `userid` issuance, pairing, presence hints | Missing API surface | §7.2; `yvonta-api-design.md` §9 |
 | Welcome/control packages type 7+, speaker sub-headers, state packages | Proposed here / Axon design | §6; `axon-design.md` §10 |
+| Clone speech reaching Aura as Axon TTS of Brains text; human STT done once in Axon; no PCM or metadata from Brains | Designed (Dirk, 2026-12-14) | §3.4, §6.4–§6.5, §11.1 |
 | Screens, states, UX flows, settings, accessibility | Proposed here | §3–§4, §15 |
 | Secure-storage backends, Android lifecycle, echo strategy, cache budget | Proposed here | §9, §13, §10.4, §8.3 |
 | Aura README architecture sentences | Stale (pre-split) | §2.1; fix in §19 #9 |

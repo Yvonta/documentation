@@ -1,5 +1,20 @@
 # Yvonta Afterlife — Design Document
 
+> **Revision 2026-12-14 (speech amendment — Dirk).** Only human users
+> need audio; clones have enough with text. **Axon owns shared speech
+> conversion (STT/TTS)** on top of its voice communication: human speech
+> is transcribed **once per speaker** in Axon and delivered as text to
+> the clones in the hearing set; clone replies stay text inside the
+> system, and Axon synthesises each clone utterance **once, in that
+> clone's voice, only when a human in the hearing set needs audio**,
+> then spatialises it per listener. **Brains is text-first**: LLM,
+> persona, memory and autonomy only — it does not run Whisper/Chatterbox
+> for normal Axon conversations and does not send PCM normally. This
+> supersedes every 2026-12-13 statement below that put STT/TTS in
+> Brains or PCM between Brains and Axon. Barge-in and the honesty rules
+> are unchanged. The literal goal is unchanged: clones as real copies
+> with humanlike feelings is Dirk's goal (§1, Appendix A).
+
 **Project:** Afterlife worlds on the Yvonta ecosystem
 **Status:** Design for review — Dirk reads, fine-tunes, decides before developing
 **Date:** 2026-12-13
@@ -15,9 +30,12 @@ document infers is separated in Appendix A.
 
 > **Fixed architecture (Dirk, 2026-12-13) — this document designs the
 > product on top of it, it does not reopen it.**
-> - **Axon** is a voice-communication server only: presence, authoritative
+> - **Axon** is the voice-communication server: presence, authoritative
 >   movement, rooms as hard audio boundaries, spatial volume, PCM 16000
->   relay. No AI in Axon. Hello is type 5 with `apikey + userid`, where
+>   relay between humans and Axon, plus **shared speech conversion**
+>   (STT/TTS, §13, §16) — transcription once per human speaker, synthesis
+>   once per clone utterance when a human needs audio. No LLM and no
+>   clone intelligence in Axon. Hello is type 5 with `apikey + userid`, where
 >   `userid` is the login token (`char[128]`) identifying the end user —
 >   or the clone, when a brain connects — within the maintainer's api
 >   key. It is not a session id, not the numeric `users.id`, and not the
@@ -27,16 +45,20 @@ document infers is separated in Appendix A.
 >   storage. One `users` table with `type` `maintainer` / `clone` /
 >   `user`. The maintainer holds the api key (`apitokens.userid` points
 >   at the maintainer row) and pays: credits debit the maintainer based
->   on usage Brains reports. Worlds are records (`worlds`,
+>   on usage reported by Brains (LLM) and by Axon (speech: STT/TTS) —
+>   no double counting, the maintainer pays both. Worlds are records (`worlds`,
 >   `worldmembers` with `userid` of any type, `mapversions` holding
 >   versioned map geometry as canonical JSON).
-> - **Brains** is where all AI lives. It runs on top of Cortex
->   (Whisper/Chatterbox/Ollama) on a local machine, logs in to Axon
->   outbound as clone participant(s) — no inbound ports — calls
->   Cortex directly, spills to Grok/ElevenLabs backup by local load
->   (consent permitting), holds the provider keys, fetches clone data
->   from the Yvonta API, assembles prompts itself, and reports usage
->   metering to the API.
+> - **Brains** is where the clone intelligence lives, **text-first**.
+>   It runs on top of Cortex (Ollama) on a local machine, logs in to Axon
+>   outbound as clone participant(s) — no inbound ports — and exchanges
+>   **text** with Axon: it receives transcripts of human speech and
+>   sends clone replies as text. It does not run Whisper/Chatterbox for
+>   normal Axon conversations and does not send PCM normally. It calls
+>   Cortex directly for LLM, spills to Grok/ElevenLabs backup by local
+>   load (consent permitting), holds the LLM provider keys, fetches
+>   clone data from the Yvonta API, assembles prompts itself, and
+>   reports LLM usage metering to the API.
 > - **Womb** makes the body: rigged avatar GLB plus wearables
 >   (hair/clothing/shoes/glasses) from a photo. The API stores only the
 >   avatar reference (`wombavatarid`, `avatarurl`, `wearables`); GLBs are
@@ -345,9 +367,10 @@ Design rules for places:
 
 A resident clone is a brain in Brains that stays connected to its
 world's reality with no visitor present (`axon-design.md` §8.6). To Axon
-it is a participant who never says bye. Everything below is Brains
-behaviour reading world rules + clone consent; Axon enforces only
-presence/audio physics.
+it is a **text participant** who never says bye: it sends and receives
+text, never PCM in normal conversation. Everything below is Brains
+behaviour reading world rules + clone consent; Axon enforces
+presence/audio physics and runs the shared speech conversion.
 
 ### 4.1 Autonomy levels
 
@@ -398,6 +421,11 @@ day/night, because rhythm is the product; a steward can pin daytime).
 The society layer, and the easiest place to burn money and produce
 nonsense. Rules (Brains arbitration, `axon-design.md` §8.3):
 
+- **Text inside the system.** Resident clone-to-clone conversation is
+  text between Brains and Axon — no STT, no TTS, no PCM, so it costs
+  LLM turns only and can run cheaply. Speech cost appears only when a
+  human in the hearing set needs to hear it: then Axon synthesises that
+  utterance once, in the speaking clone's voice (§10.2, §14.1).
 - **One floor per group.** Brains arbitrates turns; barge-in by a human
   always wins; clones yield to visitors mid-sentence.
 - **Bounded exchanges.** Max turns per conversation, cooldown after,
@@ -405,17 +433,22 @@ nonsense. Rules (Brains arbitration, `axon-design.md` §8.3):
   visit yesterday") — not free-running LLM improv.
 - **Chatter budget is a hard cap, in credits and turns.**
   `chatterbudgetperhour` per reality plus the maintainer balance check
-  before clone-to-clone spend. Empty world + no budget = clones rest
-  quietly. Nobody pays for clones talking to an empty room beyond what
-  the world owner explicitly budgeted.
+  before clone-to-clone spend. The budget now buys text/LLM only — no
+  speech — so a given budget buys far more conversation than the
+  2026-12-13 voice-per-clone model did. Empty world + no budget =
+  clones rest quietly. Nobody pays for clones talking to an empty room
+  beyond what the world owner explicitly budgeted.
 - **Relationships, not just proximity.** Pairing prefers clones with a
   relationship memory (spouses, friends, neighbours) — stored as
   `memories.kind=relationship` — over random pairs. A clone does not
   confide in a stranger clone what it would not say to a visitor.
-- **Witnessable, not performative.** Visitors nearby hear clone-to-clone
-  talk at distance volume like any conversation (hearing set rules).
-  Clones do not perform for an audience; if a visitor joins, the
-  conversation naturally includes them.
+- **Witnessable, not performative.** A visitor in the hearing set hears
+  clone-to-clone talk at distance volume like any conversation: Axon
+  TTS is triggered by that human presence/audience, once per utterance,
+  and spatialised per listener (hearing set rules). With no human in
+  the hearing set the same conversation stays silent text. Clones do
+  not perform for an audience; if a visitor joins, the conversation
+  naturally includes them.
 - **No clone-only secrets from stewards.** Clone-to-clone transcripts
   follow the same retention/access policy as visits (§9). If a family
   cannot bear to read it, the answer is turning chatter off, not
@@ -462,18 +495,23 @@ product requirements on whichever client ships first.
    along walkable area is a client feature worth its cost).
    **[DECISION]** click-to-walk in v1 (recommendation: yes — the
    audience is not gamers).
-5. **Conversation.** Voice first, standing/sitting together, spatial
-   volume, subtitles as chat relay for those who need them. Push-to-talk
-   and open-mic both; a big, obvious mute. The clone listens (state
-   visible), thinks briefly, answers in its voice with lip-sync from
-   the client. Barge-in works: interrupt like a person.
+5. **Conversation.** Voice first for the visitor, standing/sitting
+   together, spatial volume, subtitles as chat relay for those who need
+   them. Push-to-talk and open-mic both; a big, obvious mute. Inside the
+   system the clone's side is text: Axon transcribes the visitor once,
+   the brain thinks in text and replies in text, and Axon speaks the
+   reply in the clone's voice. The clone listens (state visible),
+   thinks briefly, answers in its voice with lip-sync from the client.
+   Barge-in works: interrupt like a person.
 6. **Being together without talking.** Sit in the garden. The clone
    sits too. Silence is allowed and unfilled. This is a designed state,
    not a failure of the AI.
 7. **Other people.** Family members visit together: human-to-human voice
    through Axon costs no AI credits and reaches no AI unless a clone
-   brain is in the hearing set (§13). A family gathering around
-   grandmother's clone is the flagship scene (§12).
+   brain is in the hearing set (§13). When clones are present, Axon
+   transcribes each human speaker **once** — not once per clone
+   listening. A family gathering around grandmother's clone is the
+   flagship scene (§12).
 8. **Leaving.** One tap, gentle: the clone may say goodbye if the
    visitor says goodbye first; no "are you sure, she will miss you"
    dark pattern, no streaks, no notifications designed to pull the
@@ -505,7 +543,7 @@ residence, consent depth, and stewardship.
 | Material | Becomes | Notes |
 |---|---|---|
 | Photo(s) | Womb avatar GLB + wearables selection | One good frontal photo minimum; side photos improve likeness. Hair/clothing/shoes/glasses as wearables, changeable later — grandmother can wear her Sunday dress on her birthday (§12). |
-| Voice sample(s) | `voiceid` / `voicesampleref`, mapped by Brains to Chatterbox sample or ElevenLabs voice | Minutes of clean speech ideal; old recordings, voicemails, videos usable with lower quality, stated honestly. Voice cloning consent is the sharpest consent there is (§6.2). |
+| Voice sample(s) | `voiceid` / `voicesampleref`, mapped for Axon's TTS to a Chatterbox sample or ElevenLabs voice; Axon receives these fields at user resolve (§16) | Minutes of clean speech ideal; old recordings, voicemails, videos usable with lower quality, stated honestly. Voice cloning consent is the sharpest consent there is (§6.2). |
 | Stories, letters, messages, interviews | `roletext` + `personavars` + seed `memories` | Guided interview while alive is the gold standard: life story, family, humour, faith, phrases, what they want said and never said. Family-contributed memories are attributed (who told this) so the clone can say "your mother told me…" honestly. |
 | Facts | structured `personavars` | Names, dates, relationships, places, languages. Facts the clone must not invent: if it does not know, it says so (§15). |
 | Wishes | consent + stewardship record (§6.2, §7) | Who may visit, topics off-limits, cloud or own-hardware-only, what happens when the steward dies, when the clone should end. |
@@ -720,13 +758,18 @@ design §8.4). Afterlife policy on top:
 
 ## 10. Economy: credits, who pays
 
-The mechanism is fixed: Brains reports AI usage (`usagereports`,
-idempotent `requestid`), the API debits the **maintainer**
-(`apitokens.userid`, `balancecredits`, append-only `creditledger`).
-Human-to-human voice through Axon costs no AI credits. A clone costs
-credits only when it actually listens/thinks/speaks (STT/LLM/TTS
-stages; `route` `cortex` or `cloud`). Afterlife decides *which
-maintainer* and *what the family sees*:
+The mechanism is fixed: usage is reported to the API (`usagereports`,
+idempotent `requestid`) by whoever did the work — **Brains reports LLM
+usage, Axon reports speech usage (STT/TTS)** — and the API debits the
+**maintainer** (`apitokens.userid`, `balancecredits`, append-only
+`creditledger`). No double counting: a stage is reported by exactly one
+reporter. Human-to-human voice through Axon costs no AI credits. Costs
+now follow the 2026-12-14 split: a clone costs LLM credits when it
+thinks; human speech costs STT **once per speaker** when at least one
+clone is in the hearing set (not per clone); a clone utterance costs
+TTS **once, in that clone's voice, only when a human in the hearing
+set needs audio** (`route` `cortex` or `cloud`). Afterlife decides
+*which maintainer* and *what the family sees*:
 
 ### 10.1 Two business shapes, one mechanism
 
@@ -751,17 +794,18 @@ operator clones, the operator budgeted for it.
 
 | Activity | AI cost | Who budgets |
 |---|---|---|
-| Visitor ↔ visitor voice | none (Axon relay) | — |
-| Visitor ↔ clone conversation | STT+LLM+TTS per turn | maintainer (subscription or credits) |
-| Clone ↔ clone chatter | same, both sides | world owner via chatter budget — first thing cut when balance is low |
+| Visitor ↔ visitor voice | none (Axon relay; no clone present = no STT) | — |
+| Visitor ↔ clone conversation | STT once per visitor speaker + LLM per responding clone + TTS once per clone utterance (a human is present, so audio is needed) | maintainer (subscription or credits) |
+| Clone ↔ clone chatter | LLM/text only — no STT, no TTS unless a human in the hearing set needs to hear it, then TTS once per utterance | world owner via chatter budget — first thing cut when balance is low |
 | Resident idle/sleeping | ~none (no inference; presence only) | — |
-| Resident wandering/greeting | small (occasional LLM/TTS) | maintainer, capped by autonomy tier |
+| Resident wandering/greeting | small (occasional LLM; TTS only if a human hears the greeting) | maintainer, capped by autonomy tier |
 | Avatar generation, voice cloning | one-off (`stage` `avatar`/`voiceclone`) | creation fee or included |
 | World hosting (Axon/API/storage) | infrastructure, not per-turn | subscription / `stage=hosting` if metered |
 
-**Insufficient credits behaviour** (Brains, Axon decisions entry 15):
-check balance before spending, never mid-sentence; clone winds down
-gracefully with one pre-rendered line, stays present-but-quiet or
+**Insufficient credits behaviour** (Axon decisions entry 15):
+check balance before spending, never mid-sentence; the clone winds
+down gracefully with one short text line (Axon plays its pre-rendered
+audio if a human is present), stays present-but-quiet or
 rests, steward/maintainer notified through the API. In the subscription
 shape this should be unreachable in normal use — it is a safety brake,
 not a sales moment. A clone must never say "buy more credits to keep
@@ -776,7 +820,8 @@ export grace, §7.2), and that prices can change with notice. No
 "grandmother will be deleted in 7 days unless you pay" — cancellation
 pauses and preserves for the grace period; deletion is the steward's
 act, not a billing threat. **[DECISION]** subscription tiers and
-numbers — needs real Cortex/cloud unit costs from Brains metering
+numbers — needs real Cortex/cloud unit costs from metering
+(Axon speech reports + Brains LLM reports, §14.1)
 before any number is promised (§14).
 
 ---
@@ -863,19 +908,24 @@ Privacy here is architecture first, policy second
 (`axon-design.md` §11):
 
 - **Voice reaches AI only through a hearing set.** Axon relays PCM 16000
-  to participants in the same reality/room/hearing radius. Human voice
-  is transcribed/remembered only if a clone brain is in that hearing
-  set and consent allows. Two family members talking in the kitchen
-  with no clone present: no AI hears them, nothing is transcribed, no
-  credits burn. A closed door is a privacy guarantee, not a metaphor.
+  between human participants in the same reality/room/hearing radius.
+  Human voice is transcribed only if a clone is in that hearing set and
+  consent allows — Axon then transcribes the speaker **once**, keeps
+  the speaker identity on the transcript, and delivers the text to every
+  clone in the hearing set; it is never transcribed per clone. Two
+  family members talking in the kitchen with no clone present: no AI
+  hears them, nothing is transcribed, no credits burn. A closed door is
+  a privacy guarantee, not a metaphor.
 - **Visible listening.** When a clone in the room is
   listening/transcribing/remembering, clients show it (clone state +
   recording indicator, shape **[DECISION]** with Aura/EgoLink). The
   indicator is only as truthful as the brain; the guarantee is the
   hearing set itself.
-- **Cloud routing consent.** Clone data (prompt, voice, conversation)
-  leaves to Grok/ElevenLabs only from Brains, only when local load
-  requires it, and only if `consentcloud=allow`. `ownhardwareonly`
+- **Cloud routing consent.** Clone data (prompt, conversation)
+  leaves to Grok only from Brains (LLM), only when local load
+  requires it, and only if `consentcloud=allow`. The clone's voice
+  sample is used by Axon's speech conversion under the same
+  `consentcloud` flag, which Axon receives at user resolve. `ownhardwareonly`
   means Cortex on the local machine, however loaded — the clone waits
   or rests rather than spill. Default **[DECISION]** (datamodel leaves
   it open; recommendation for Afterlife: `ownhardwareonly` default,
@@ -884,7 +934,8 @@ Privacy here is architecture first, policy second
   of that consent conversation at the threshold (§5).
 - **Data minimization.** Axon stores nothing (no transcripts, no voice,
   counts/latencies only). The API stores records under retention
-  (§9.2). Brains holds provider keys and clone credentials server-side,
+  (§9.2). Brains holds LLM provider keys and clone credentials server-side
+  (speech credentials, if any, sit with Axon's speech conversion),
   never logged; `userid` tokens hashed at rest (`userhash`), scoped,
   revocable. Avatar GLBs served by Womb/file service — signed vs.
   unguessable URLs **[DECISION]** (recommendation: signed for
@@ -901,24 +952,30 @@ Privacy here is architecture first, policy second
 ## 14. Scaling and the cost of resident clones
 
 Three load problems, three homes (`axon-design.md` §9.1): presence/
-relay scales with Axon realities; clone minds scale with Brains
-machines; AI inference scales with Cortex capacity + cloud spill.
-Afterlife's binding constraint is the third: **a resident clone that
-talks costs inference; a resident clone that rests costs almost
-nothing.** The whole scaling design follows from keeping residents
-resting most of the time without making the world feel dead.
+relay and **shared speech conversion** scale with Axon realities;
+clone minds (LLM) scale with Brains machines; inference scales with
+Cortex capacity + cloud spill. Afterlife's binding constraint is the
+third: **a resident clone that talks to another clone costs text/LLM
+only; speech cost appears only when a human needs audio; a resident
+clone that rests costs almost nothing.** The whole scaling design
+follows from keeping residents resting most of the time without making
+the world feel dead.
 
 ### 14.1 Cost model (shape, not prices)
 
 Per resident clone per day, cost ≈
-`(visitor conversation minutes + clone-to-clone minutes + greeting/
-routine turns) × (STT+LLM+TTS unit cost at route cortex/cloud)`.
-Idle presence, wandering animation, and sleeping are ~zero inference.
+`(visitor speech minutes × STT unit cost, once per speaker — not per
+clone) + (all clone turns × LLM unit cost) + (clone utterances a human
+actually heard × TTS unit cost)`, at route cortex/cloud.
+Clone-to-clone minutes enter only the LLM term. Idle presence,
+wandering animation, and sleeping are ~zero inference.
 Illustrative only, to show the shape: if a family clone has 20 minutes
 of visitor conversation and 10 budgeted minutes of clone-to-clone talk
-a day, it costs roughly half an hour of voice-AI a day — the same order
-as one long phone call — not 24 hours of anything. Real numbers come
-from Brains metering (`usagereports` by `stage`/`route`) on Dirk's
+a day, the speech part is ~20 minutes of STT/TTS and the clone-to-clone
+part is text-only — cheaper than the half hour of voice-AI the old
+per-clone voice model implied, and not 24 hours of anything. Real
+numbers come from metering (`usagereports` by `stage`/`route` —
+Axon reports the speech stages, Brains the LLM stage) on Dirk's
 Cortex hardware; **no price is promised in this document.**
 **[DECISION]** measure first: instrument one resident clone for a month
 before setting subscription tiers (§10.3).
@@ -928,7 +985,7 @@ before setting subscription tiers (§10.3).
 | Tier | Brain state | Wake trigger | Cost |
 |---|---|---|---|
 | `awake` | connected, social/responsive | — | conversation only |
-| `dozing` | connected, silent, at rest place; STT off until addressed by name/proximity | visitor enters room, name spoken (cheap local VAD/wake check in Brains) | near zero |
+| `dozing` | connected, silent, at rest place; no transcription or synthesis running for it | visitor enters room, or a human in its hearing set speaks (Axon starts transcribing that speaker once) | near zero |
 | `sleeping` | disconnected from Axon; clone absent or shown resting per steward choice | schedule, visitor enters world (API/Brains starts brain), event | zero |
 | `paused` | steward/credits/consent stop | steward resumes | zero |
 
@@ -944,8 +1001,11 @@ not a loading spinner pretending she was mid-sentence.
   hearing-set relay is light (`axon-design.md` §7.6); family worlds
   will never stress it. Public villages shard by district (§2.1).
 - **Brains/Cortex:** one local GPU machine hosts a bounded number of
-  *simultaneously talking* clones; resident count can far exceed
-  talking count because of sleep tiers. Clone placement across
+  *simultaneously thinking* clones (LLM); resident count can far exceed
+  that because clone-to-clone life is text and sleep tiers keep most
+  residents resting. Speech conversion capacity sits with Axon / its
+  speech service, bounded by human speech and human-heard utterances —
+  residents talking to each other add nothing to it. Clone placement across
   multiple Brains machines (which clone where, machine-off behaviour,
   no double-embodiment) is an open Brains decision (Axon §16 item 6);
   Afterlife adds: shard by world, so a family's clones share a machine
@@ -1012,14 +1072,14 @@ Where each piece lives:
 |---|---|---|---|---|---|
 | World definition, rules, membership | enforces presence/audio subset live | reads behaviour subset | **owns** `worlds`/`worldmembers`, authorizes | — | renders, shows rules |
 | Map geometry | loads, compiles, pins per reality; rooms/hearing/collision | fetches for movement intent/room awareness | **owns** `mapversions` JSON, draft/publish/rollback | — | fetches geometry + `renderassetref`, renders scene |
-| Resident clone presence | participant in reality; movement integrated | **brain logs in as clone** (`apikey+userid`), schedule, autonomy, arbitration | clone row (`resident`, `worldid`), consent, stewards | body GLB + wearables | renders avatar, lip-sync, state |
-| Visitor presence | participant; hearing set; spatial gain | — (unless clone hears them) | user row, membership, resolve at hello | visitor avatar if any | mic/speakers, subtitles, movement intent |
-| Conversation | relays PCM 16000 + chat + end-of-speech | STT/LLM/TTS via Cortex, spill Grok/ElevenLabs; barge-in; <~1 s answer | balance check + usage debit only | — | playback, mute, text chat |
+| Resident clone presence | text participant in reality; movement integrated | **brain logs in as clone** (`apikey+userid`), schedule, autonomy, arbitration — text only, no PCM normally | clone row (`resident`, `worldid`), consent, stewards | body GLB + wearables | renders avatar, lip-sync, state |
+| Visitor presence | participant; hearing set; spatial gain | — (receives the transcript text if a clone is in the hearing set) | user row, membership, resolve at hello | visitor avatar if any | mic/speakers, subtitles, movement intent |
+| Conversation | relays PCM 16000 between humans; **shared STT/TTS**: transcribes each human speaker once, delivers text to clones in the hearing set; synthesises each clone utterance once in its voice only if a human needs audio, spatialised per listener; barge-in; <~1 s answer | LLM/persona/memory via Cortex (Ollama), spill Grok; receives transcripts, replies in text; no Whisper/Chatterbox, no PCM normally | resolve for Axon incl. clone `voiceid`/`voicesampleref` + `consentcloud`; balance check + usage debit only | — | playback, mute, text chat |
 | Clone creation | — | voice cloning/mapping, persona assembly | clone row, consent record, avatar reference | **photo → GLB + wearables** | creation UI (persona-cloning flow) |
 | Memory/transcripts | never sees them | extracts, recalls, writes back | **owns** `memories`/`transcripts`, retention | — | steward review UI via API |
 | Events/rituals | reality hosts gathering | clones gather/speak per schedule | event data in rules/records, invitations | wearables for occasion | decoration, reminders |
 | Moderation | enforces ban/access at hello | persona/output care, refusal rules | reports/bans/`log`, takedown | — | report/block UI |
-| Credits | not involved | checks balance, reports usage | **owns** buying/balance/ledger, debits maintainer | one-off avatar stage | subscription/credits UI via maintainer app |
+| Credits | reports speech usage (STT/TTS) | checks balance, reports LLM usage | **owns** buying/balance/ledger, debits maintainer | one-off avatar stage | subscription/credits UI via maintainer app |
 
 **Minimal schema additions proposed** (all lowercase; everything else
 reuses the 12 tables — keep it simple, per Dirk's datamodel direction):
@@ -1032,8 +1092,10 @@ reuses the 12 tables — keep it simple, per Dirk's datamodel direction):
 | `events` array | `worlds.rules` JSON (v1) | Anniversaries/gatherings without a new table until querying demands one. |
 | reports | `log` (`kind=audit`, action `report`) v1 | Moderation queue as log review until volume demands a table. **[DECISION]** |
 
-No new server, no AI in Axon/API, no remote storage, no GLB blobs in
-the API. If a proposed Afterlife feature needs one of those, the
+No new server, no LLM in Axon and no AI in the API, no remote storage,
+no GLB blobs in the API. (Speech conversion in Axon is not a new server
+either — whether it is a module inside the Axon process or Axon calling
+a shared Cortex service is open decision 21, §19.) If a proposed Afterlife feature needs one of those, the
 feature is redesigned or dropped.
 
 **Build order** stays Dirk's: Yvonta API → Axon (voice) → Brains →
@@ -1051,9 +1113,11 @@ voice soonest — likely EgoLink/Unity — with Aura following).
 ### Phase 0 — prerequisites (already designed, not Afterlife work)
 
 Yvonta API records (users/worlds/members/maps/credits/consent), Axon
-voice relay with hello/bye/movement/rooms/spatial, Brains one-clone
-runtime on local Cortex, Womb avatar + wearables. Afterlife MVP starts
-when one clone can stand in one room and talk to one visitor.
+voice relay with hello/bye/movement/rooms/spatial plus its shared
+STT/TTS, Brains one-clone text runtime on local Cortex, Womb avatar +
+wearables. Afterlife MVP starts when one clone can stand in one room
+and talk to one visitor — the visitor by voice, the clone by text
+inside the system, heard in its own voice through Axon.
 
 ### Phase 1 — MVP: one family home
 
@@ -1069,7 +1133,8 @@ when one clone can stand in one room and talk to one visitor.
   threshold, arrival, conversation with subtitles, gentle exit.
 - Steward basics: pause, visitor list, memory review, export, delete.
 - Metering on from day one (even if nobody is billed) to learn the
-  real cost of a resident (§14.1).
+  real cost of a resident (§14.1): Axon reports speech, Brains reports
+  LLM, nobody reports both.
 - **Success test:** a family member who did not build it visits,
   talks, sits quietly, leaves, and wants to return — and the steward
   can explain exactly what the clone is, remembers, and costs.
@@ -1115,7 +1180,7 @@ clones, engagement mechanics, training on clone material.
 | **Privacy breach:** transcripts/memories/voice leak; stolen clone `userid`; cloud spill without consent. | High | Hearing-set architecture, `ownhardwareonly` default proposal, hashed/scoped/revocable tokens, signed avatar URLs, no secondary use (§13). |
 | **Single-machine fragility:** Brains/Cortex on a local machine is off, breaks, or Dirk is on holiday; grandmother is "away" at Christmas. | Medium | Honest away state, human visiting still works, placement/adoption decision in Brains design, subscription promises matched to real availability — do not sell datacenter uptime from a home GPU. |
 | **Moderation load in public worlds** | Medium | No public deceased-clone worlds until Phase 3 tooling + named moderators; themed/operator clones first. |
-| **Platform/provider dependence:** Grok/ElevenLabs terms/prices change; voice-cloning policies tighten. | Medium | Cortex-primary, own-hardware path always works; provider keys/routing in Brains only, swappable. |
+| **Platform/provider dependence:** Grok/ElevenLabs terms/prices change; voice-cloning policies tighten. | Medium | Cortex-primary, own-hardware path always works; LLM keys/routing in Brains, speech keys/routing in Axon, swappable. |
 | **Reputation:** "upload your dead grandmother" headlines; religious/cultural offence. | Medium | Plain honest language, family control, faith-neutral presets, no sensational marketing. The repo tagline is Dirk's; public copy needs care. |
 | **Scope creep:** village/metaverse ambitions eat the family-home core. | Medium | Phases gated (§17); presets are data, not code paths; keep-it-simple datamodel discipline. |
 
@@ -1183,6 +1248,21 @@ answer. Inline **[DECISION]** markers above point here.
 20. **Support signposting** wording/resources per country (§15.9).
     Dirk:
 
+**Speech conversion (Dirk, 2026-12-14 — location decided, these remain)**
+
+21. **Speech module placement:** inside the Axon process, or Axon
+    calling a shared Cortex speech service (Whisper/Chatterbox)?
+    Axon owns STT/TTS either way. Dirk:
+22. **When TTS starts** for a mixed clone/human audience: as soon as a
+    human is in the hearing set at utterance start, or only once the
+    clone's full text is ready / a human actually attends? Dirk:
+23. **Partial STT delivery:** Brains receives final transcripts only
+    (proposal v1), or partials too (for listening state / faster
+    answers)? Dirk:
+24. **Voice cache retention:** how long Axon / its speech service may
+    cache a clone's voice sample/model — per reality session only
+    (proposal), or persistent per clone? Dirk:
+
 ---
 
 ## Appendix A — Proven vs. inferred
@@ -1193,9 +1273,14 @@ answer. Inline **[DECISION]** markers above point here.
   hard audio boundaries, spatial gain, hearing sets, nearby-only
   presence, authoritative movement: `axon-design.md` §1, §3–§9.
 - Brains on local Cortex, outbound-only, clone-as-participant,
-  Cortex-primary/Grok-ElevenLabs-backup, provider keys in Brains,
+  Cortex-primary/Grok-backup, LLM provider keys in Brains,
   arbitration/autonomy/chatter budgets, resident clones, sleep/absence
   questions: `axon-design.md` §8, `axon-decisions.md` entries 10–18.
+- Speech amendment (Dirk, 2026-12-14): Axon owns shared STT/TTS, Brains
+  is text-first (no Whisper/Chatterbox and no PCM for normal Axon
+  conversations), human speech transcribed once per speaker, clone TTS
+  once per utterance only when a human needs audio:
+  `axon-decisions.md` (2026-12-14 revision).
 - Yvonta API scope (no AI, no remote storage), one `users` table
   (`maintainer`/`clone`/`user`), maintainer pays, `presona` spelling,
   legacy PHP AI endpoints moving to Brains: `yvonta-api-design.md`.
@@ -1252,6 +1337,7 @@ answer. Inline **[DECISION]** markers above point here.
   row `type=maintainer`, holds api key, pays credits. **Hearing set**
   — participants Axon relays a speaker's voice to (same reality/room,
   within radius). **Brain** — one clone's runtime in Brains, logged in
-  to Axon as that clone. **`userid`** — in hello, the login token
+  to Axon as that clone — a text participant; the voice a visitor
+  hears is Axon's TTS in the clone's voice. **`userid`** — in hello, the login token
   within the maintainer's api key; elsewhere, numeric foreign keys —
   context always says which.
