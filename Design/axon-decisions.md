@@ -178,7 +178,7 @@ out. Every entry has a blank `Dirk:` line for your answer.
   redirect only redirects website visitors. No more
   yvonta.net-vs-.com question.
 - **User resolve is a separate API method (Dirk, 2026-12-14)** —
-  not `presona` extended. Axon sends `apikey + userid`; the API
+  not `persona` extended. Axon sends `apikey + userid`; the API
   answers whether the participant has permission and returns a
   `sessionid` to Axon, valid for that **one connection only**.
   `userid` itself is long-lived, revocable, stored hashed, one
@@ -324,7 +324,11 @@ the can-wait list (items 34–44 of the consolidated list).*
    step that removes the legacy AI configuration, keeping the old
    prefix as an alias for one release so existing deployments do
    not break silently.
-   Dirk:
+   Dirk: Decided 2026-12-15 — `AXON_*` remains, as the
+   env-override layer of the shared config mechanism
+   (consolidated decision 51); Axon now loads config the
+   Yvonta API way (defaults → `axon.conf` file → `AXON_*`
+   override), implemented 2026-12-15.
 
 # Brains decisions (new section)
 

@@ -7,7 +7,7 @@
 > open. In short: the canonical API host is
 > **https://yvonta.net** (VPS; the port-80 HTTP redirect only
 > redirects website visitors); **user resolve is a separate
-> method** (`presona` is NOT extended) — Axon presents
+> method** (`persona` is NOT extended) — Axon presents
 > `apikey + userid`, the API answers whether the participant
 > has permission and returns a `sessionid` valid for that one
 > Axon connection only, plus id/type/name/world, reality, spawn
@@ -293,7 +293,7 @@ It owns user stuff and sessions only:
   `userid` issuance/resolve (§2.3, §2.4; login identity
   fields on the `users` row);
 - clone rows — a clone is a `users` row with `type=clone`:
-  persona lookup (`presona`) and the clone row proper
+  persona lookup (`persona`) and the clone row proper
   (§3.2): `ownerid`, name, role/persona, voice, avatar
   reference, consent flags, all on that row. A clone's
   **memory/history is not here**: Brains keeps it locally
@@ -324,7 +324,7 @@ row, checks the maintainer balance and reports LLM usage;
 apps/EgoLink manage users, clones and credits.
 
 The API as it exists today is a **PHP backend** ("Calls the PHP
-backend 'presona' JSON-RPC method", `EgoLinkPresona.cs`; "PHP
+backend 'persona' JSON-RPC method", `EgoLinkPersona.cs`; "PHP
 expects $_FILES['sample']", `EgoLinkVoiceCloning.cs`) served
 under an `appapi/v2/` path, with interface styles side by side:
 
@@ -417,7 +417,7 @@ authenticates via `userid` (§2.3) instead.
   call is valid only when both match the same maintainer/app
   scope. (Today's client does **not** send the cookie on
   JSON-RPC calls — `balance`, `logout`, `isloggedin`,
-  `presona` send only `Api-Token` — so this is the design the
+  `persona` send only `Api-Token` — so this is the design the
   rebuild implements.) The account login session lasts **30
   days** (decided 2026-12-14).
 - Token issuance/rotation, expiry of sessionid, password hashing —
@@ -474,7 +474,7 @@ Consequences for this API:
   the presented userid.
   That forwarding is Axon's *only* API contact — no AI calls, no
   credits, no transcripts come from Axon. **DECIDED (Dirk,
-  2026-12-14): user resolve is a SEPARATE method — `presona`
+  2026-12-14): user resolve is a SEPARATE method — `persona`
   is NOT extended.** Axon presents `apikey + userid`; the API
   answers whether the participant has permission and returns a
   **`sessionid` valid for that one Axon connection only**, plus
@@ -482,7 +482,7 @@ Consequences for this API:
   permissions; for a clone also `voiceid`/`voicesampleref` +
   `consentcloud` (so Axon can TTS in its voice). **No persona,
   no memories, no balance go to Axon.** No proven method takes
-  `userid` today — `presona` takes a persona name — so the
+  `userid` today — `persona` takes a persona name — so the
   resolve method is API finishing work, needed for human users
   and clone brains alike; Axon's mock implements the shape
   meanwhile.
@@ -615,7 +615,7 @@ Envelope (`EgoLinkJsonRpcClient.cs`):
 | `isloggedin` | `{}` | `{code,message}` | Session |
 | `balance` | `{}` | `{code,message,data:{balance:long}}` | Session |
 | `userstats` | `{}` | `{code,message,data:{userstotal,usersonline,usersplaying}}` | Session |
-| `presona` | `name, invars{location,clothing,datetime,conversationpartner}` | `{code,message,data:{owner,name,role,voice}}` | Presona |
+| `persona` | `name, invars{location,clothing,datetime,conversationpartner}` | `{code,message,data:{owner,name,role,voice}}` | Presona |
 | `getcats` / `putcat` / `putdata` / `getdata` | — | — | RemoteStorage — **legacy, removed from the design (§3.3)** |
 
 Observations:
@@ -627,22 +627,25 @@ Observations:
   or logs in (`passwordhash` null, userid auth, §2.3), so
   `clone` does not appear there. (The `userid` in that
   result is the numeric `users.id`, not the §2.3 login
-  token.) Likewise `presona`'s wire
+  token.) Likewise `persona`'s wire
   `owner` is the clone row's `ownerid`, and `balance` reads
   the maintainer row's `balancecredits` (§8).
 
-- **`presona` is misspelled in the protocol itself** (method name, file
-  name `EgoLinkPresona.cs`, class `EgoLinkPersona` spelled right). Like
-  `apperence` in Aura: consistent, therefore load-bearing. Renaming
-  requires a server+client coordinated change; design keeps `presona`
-  until then.
-- `presona(name, invars)` is the clone lookup: given a persona name and
+- **`persona` was misspelled as `presona` in the protocol itself**
+  (method name and file name `EgoLinkPresona.cs`; the class
+  `EgoLinkPersona` was spelled right). Dirk decided on 2026-12-20
+  that the misspelling is corrected: EgoLink was never really in
+  use, so no backward compatibility is kept — the method is
+  `persona`, the file `EgoLinkPersona.cs`, and the old spelling
+  answers method-not-found. (`apperence` in Aura stays as it is
+  until its own coordinated rename.)
+- `persona(name, invars)` is the clone lookup: given a persona name and
   context variables (location, clothing, datetime, conversation
   partner), it returns `owner, name, role, voice`. **INFERRED:** `role`
   is the system-prompt/persona text (or a role name), `voice` the TTS
   voice id. The `invars` are prompt-template variables. Note the
   client computes `datetime` locally and sends it as a long date
-  string. **Design (2026-12-13 later):** `presona` is a
+  string. **Design (2026-12-13 later):** `persona` is a
   **clone-record fetch**, nothing more — this API stores and
   returns the record; **prompt assembly from `role` + `invars`
   happens in Brains**, which is the caller that needs it for a
@@ -668,7 +671,7 @@ Observations:
 **Design (Dirk, 2026-12-13): no generic remote storage.**
 What used to be squeezed into categories and data items gets
 proper records and endpoints instead. None of these exist in
-the client yet except `presona` (§3.1); names below are design
+the client yet except `persona` (§3.1); names below are design
 proposals, to be confirmed when built (§9, §12):
 
 - **Clone record** — a clone is not its own table: it is a
@@ -680,7 +683,7 @@ proposals, to be confirmed when built (§9, §12):
   fields for its brain (`userhash`, `apitokenid`,
   `userexpiresat`, `lastseenat`, §2.3), created/changed —
   all on that one row, with `passwordhash` null.
-  `presona(name, invars)` is today's partial fetch of this
+  `persona(name, invars)` is today's partial fetch of this
   row (`owner` = `ownerid`, `name, role, voice`); finishing
   work is clone create/edit/list (insert/update/list
   `users` rows of `type=clone`) plus a fetch Brains can call
@@ -847,7 +850,7 @@ Form: `text, format=mp3, language_id, voice` (default voice `Kees`).
 Response: MP3 audio bytes. Client strips `.` and `?` from text before
 sending (workaround for synthesis artifacts). **CONFIRMED by Dirk
 (today):** proxies Chatterbox (Cortex); `voice` is the same
-identifier `presona` returns. (An earlier note here called
+identifier `persona` returns. (An earlier note here called
 ElevenLabs a load-based backup — **corrected 2026-12-14:**
 Grok/ElevenLabs are only for testing, or for a machine
 deployed without a GPU, never as load-based spill.) **Going forward (2026-12-14):** TTS, voice mapping and
@@ -872,7 +875,7 @@ support here.
 
 Form: `sample` (audio file), `name`, `language`. Response: JSON string
 (shape not parsed by client). **INFERRED:** creates a named voice usable
-as `voice` in TTS/`presona`, stored against the account.
+as `voice` in TTS/`persona`, stored against the account.
 **Going forward:** voice creation is one-off provider work (not
 normal conversation, so the Brains text-first rule does not move
 it); this API keeps only the clone row's `voice` identifier (and the
@@ -974,7 +977,7 @@ What this API owes Brains is a small **Brains-facing surface**
 
 1. **Clone-data fetch** — the clone's `users` row
    (`type=clone`) for prompt assembly in Brains:
-   `presona(name, invars)` **EXISTS** (§3.1); the full
+   `persona(name, invars)` **EXISTS** (§3.1); the full
    clone-row fetch is the dedicated endpoint of §3.2 (to
    build). There is **no memory fetch**: the clone's history
    is Brains' own local data (2026-12-14), never stored here. User resolve (§2.3)
@@ -1102,7 +1105,7 @@ updated for the Axon/Brains/API split:
 
 1. **No `POST /axon/session-start` exists.** Nothing like it is in the
    client. Context is assembled from what exists: user resolve
-   (MISSING, point 2) for Axon login, `presona` + the
+   (MISSING, point 2) for Axon login, `persona` + the
    clone-row endpoint (§3.2) fetched by Brains,
    `balance` for the pre-spend check (by Brains, §8).
 2. **Socket credentials are `apikey + userid`** (Dirk,
@@ -1126,7 +1129,7 @@ updated for the Axon/Brains/API split:
    (+ Brains as a participant client) move together
    (`axon-design.md` §10, §15 step 1).
 4. **Brains does the LLM itself; this API is its record keeper.**
-   A brain fetches its clone row here (`presona`
+   A brain fetches its clone row here (`persona`
    plus the §3.2 endpoint), assembles the prompt in Brains
    (its history is its own local data), and calls
    Cortex/Grok from Brains with LLM provider keys Brains
@@ -1498,6 +1501,14 @@ balance check, usage report (§5).
    (Provider keys are not API secrets anymore — they live in
    Brains, §5; what must leave this codebase is DB/payment/
    session secrets.)
+   **Note 2026-12-15:** "config via environment variables"
+   above is the pre-build shorthand. As built, the API loads
+   config through its `CONFIG` module — defaults → a
+   `key=value` config file via `--config` → `YVONTA_*`
+   environment override — and Dirk decided on 2026-12-15 that
+   this is the **reference pattern for all C applications**
+   in the ecosystem (Axon, Brains, Aura load config the same
+   way; ecosystem design §15, consolidated decision 51).
 3. **Users/sessions/tokens**: one `users` table
    (maintainer/clone/user), account lifecycle for
    maintainer/user rows, sessionid
@@ -1507,9 +1518,9 @@ balance check, usage report (§5).
    story (token vs cookie per endpoint family).
 4. **Clone/persona management**: create/edit/list clone rows
    (`users` where `type=clone`, `ownerid` set; today only
-   `presona` fetch is proven), voice + avatar binding per
+   `persona` fetch is proven), voice + avatar binding per
    clone row, consent flag on the clone row (§7.2).
-   Clone-row fetch for Brains (`presona` + §3.2 endpoint, §5) must
+   Clone-row fetch for Brains (`persona` + §3.2 endpoint, §5) must
    return the row + consent flag under Api-Token +
    `userid` auth, from local Brains machines outbound. (No
    memory fetch — Brains keeps clone history locally,
@@ -1539,7 +1550,7 @@ balance check, usage report (§5).
    users **and clone brains** (row `id`/`type`/`name`,
    world, rules, map version/hash, plus the connection-scoped
    `sessionid` — the only things Axon asks this API; separate
-   method, `presona` not extended, decided 2026-12-14); world records (`ownerid`,
+   method, `persona` not extended, decided 2026-12-14); world records (`ownerid`,
    `worldmembers.userid` any type) and map
    storage/endpoints (§3.2,
    datamodel §3.5: JSON geometry, draft/publish, validation,
@@ -1563,8 +1574,9 @@ balance check, usage report (§5).
    work except storing the consent flag Brains (LLM) and Axon
    (speech) enforce.
 9. **Consistency pass**: error shapes (`code/message/data`
-   everywhere), `presona` spelling kept or migrated with
-   aliases, legacy remote-storage methods removed (§3.3),
+   everywhere), `persona` spelling migrated to `persona`
+   without aliases (Dirk, 2026-12-20), legacy remote-storage
+   methods removed (§3.3),
    remove client-side secret logging in
    release builds.
 10. **Versioning**: `appapi/v2` exists; decide what v3 changes and keep
@@ -1576,6 +1588,9 @@ balance check, usage report (§5).
 - Server code contains passwords and stays off GitHub until secrets
   are environment variables; then a **private** repo. The zip-for-review
   route must exclude `.env`, dumps, logs, uploads and `.git` history.
+  (As built, secrets live in the config file / `YVONTA_*`
+  environment override — the shared config pattern, §9 item 2
+  note — never in the code itself.)
 - Api-Token in a shipped Unity client is extractable; treat it as
   app identification + rate-limit key, not as a user secret. The
   sessionid is the real user credential — expiry, rotation on login,
@@ -1654,10 +1669,14 @@ For future C# work in Dirk's projects, match EgoLink:
   commented-out older implementations are kept in place during
   transitions (local cache, cookie STT) — do not delete Dirk's
   commented code without asking.
-- Consistent misspellings are protocol: `presona`,
-  `EgoLinkSocketSteam` (Stream), and `parrent_id` in the legacy
-  remote-storage client (§3.3, being removed). Preserve exactly
-  while they live; rename only with a coordinated migration.
+- Consistent misspellings were protocol until Dirk's rename of
+  2026-12-20: `presona` is now `persona`, `EgoLinkSocketSteam`
+  is now `EgoLinkSocketStream`, and `parrent_id` in the legacy
+  remote-storage client (§3.3, being removed) is now `parentid`.
+  No compatibility aliases were kept — EgoLink was never really
+  in use. A future misspelling that turns out load-bearing is
+  renamed the same way: one coordinated step, all clients at
+  once.
 - Mixed indentation in places (tabs/spaces, one unindented method in
   STT) — match the file you are in, don't reformat untouched files.
 
@@ -1668,7 +1687,7 @@ note): canonical host (`https://yvonta.net`); how the server
 knows the user (login `sessionid` as cookie + `Api-Token`
 header, same maintainer/app scope); session lifetime (30
 days); Api-Token per app; user resolve as a separate method
-returning a connection-scoped `sessionid` (not `presona`
+returning a connection-scoped `sessionid` (not `persona`
 extended); `userid` rules (long-lived, revocable by
 owner/maintainer, one per row in v1); credits (Mollie first,
 1 credit = €0.01, no expiry, free sandbox test credits,
@@ -1684,7 +1703,7 @@ Still open:
 1. Injected endpoint URLs for JSON-RPC and the avatar
    endpoints (canonical host is decided; legacy AI URLs: see
    9 below).
-2. `presona` result: is `role` the full system prompt or a role name?
+2. `persona` result: is `role` the full system prompt or a role name?
    Does the server render `invars` into it today? (Going forward
    prompt assembly is Brains work, §5 — the API should return the
    raw clone row.)

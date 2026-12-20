@@ -131,7 +131,7 @@ repository is README-only — public, CC0, one commit, `.gitignore`,
 upload". No Brains code exists. Cortex exists (FastAPI;
 Whisper/Chatterbox/Ollama) but was offline during design, so Brains
 is designed and first tested against mock providers. Of the API
-surface Brains needs, only `presona` and `balance` exist today
+surface Brains needs, only `persona` and `balance` exist today
 (client-proven via EgoLink); clone-row fetch, usage report and
 user resolve are API finishing work with shapes designed in the
 companion documents. There are no memory or transcript API
@@ -808,20 +808,21 @@ double `code/message/data` convention (JSON-RPC `error` and
 follow it or shipped clients break. Brains-facing calls carry
 Api-Token **plus the clone's `userid`** (decided 2026-12-14).
 User resolve is a **separate API method** (not an extension of
-`presona`): Axon asks the API whether the participant in the hello
+`persona`): Axon asks the API whether the participant in the hello
 (`apikey + userid`) has permission, and the API returns a
 `sessionid` to Axon that is **valid for that one Axon connection
 only**. Axon receives no persona, memories or balance from
 resolve. Brains fetches clone records (persona/voice/avatar/
 consent) via its own API access — and receives **no memories from
 the API**, because memories are Brains' own (§11.2). All field names lowercase, no underscores, no
-camelCase, except load-bearing legacy spellings (`presona` stays
-exact). Endpoint names below marked *to build* are design
+camelCase, except load-bearing legacy spellings. (The one such
+spelling on this surface, `presona`, was renamed to `persona`
+on 2026-12-20.) Endpoint names below marked *to build* are design
 proposals, not hard-coded facts.
 
 | Call | Status | Brains use |
 |---|---|---|
-| `presona(name, invars)` → `owner, name, role, voice` | exists | Compatibility clone fetch; `invars` accepted, ignored server-side going forward; assembly is Brains work. The returned `voice` is metadata for Brains (§7.3); Axon is the voice consumer at synthesis time. |
+| `persona(name, invars)` → `owner, name, role, voice` | exists | Compatibility clone fetch; `invars` accepted, ignored server-side going forward; assembly is Brains work. The returned `voice` is metadata for Brains (§7.3); Axon is the voice consumer at synthesis time. |
 | `balance` → maintainer `balancecredits` | exists | Check before spend (§11.4) |
 | Clone-row fetch (Api-Token + `userid`) | to build | Full clone record (persona/voice/avatar/consent) + world rules behaviour subset |
 | Usage report | to build | Idempotent metering debit — **LLM usage only from Brains** (§11.3) |
@@ -1120,8 +1121,20 @@ Config on the Brains machine only: Axon endpoint, API base URL,
 per-maintainer Api-Token, per-clone `userid` + clone config,
 Cortex (LLM) endpoint/key, Grok (LLM) key, LLM routing thresholds,
 autonomy/schedule defaults. No speech provider keys in Brains
-config — Axon holds its own. Secrets from environment or a
-0600-permission file / OS secret store; never in the repo, never
+config — Axon holds its own. **Mechanism (decided 2026-12-15):**
+Brains loads config the shared way, like every C application in
+the ecosystem (ecosystem design §15, consolidated decision 51):
+a `CONFIG` module in the Yvonta API's shape — built-in defaults
+→ a `key=value` `brains.conf` file (lowercase keys, no
+underscores, `#` comments) whose path comes from `--config`,
+with a `BRAINS_CONFIG` environment fallback and a default
+`./brains.conf` → `BRAINS_<KEY>` environment variables as the
+override layer only. The "manual config for MVP" elsewhere in
+this document means the *contents* are provisioned by hand
+(which clone, which credentials), not a different loading
+mechanism. Secrets come through this same mechanism — the
+`brains.conf` file held at 0600 permissions, or the `BRAINS_*`
+environment override; never in the repo, never
 in a client build, never logged, never sent to the wrong party
 (provider keys to providers only; Api-Token/`userid` to API and
 Axon hello only). Clone credentials are revocable per clone
@@ -1384,7 +1397,7 @@ listed at the end, undecided, and nothing here closes them.
 **Proven (code/client evidence):** `brains` repo README-only, one
 commit, CC0. Cortex is a FastAPI stack (Whisper/Chatterbox/Ollama)
 with API-key auth; offline during design. Yvonta API methods
-`presona` and `balance` exist (EgoLink-proven, spelling
+`persona` and `balance` exist (EgoLink-proven, spelling
 load-bearing). Aura buspackage types 0–5 exist in code; hello
 payload `apikey[128] + creatureid[128]` (rename to `userid[128]`
 still to make, and Aura's hello is never sent today). Axon
@@ -1424,7 +1437,8 @@ memories are Brains-local.) Fields: `apikey`,
 `personavars`, `invars`, `voiceid`, `voicesampleref`,
 `consentcloud`, `consentrecording`, `ownhardwareonly`,
 `geometryhash`, `roomkey`, `aboutuserid`, `requestid`,
-`maintainerid`, `stage`, `route`. Load-bearing spelling: `presona`.
+`maintainerid`, `stage`, `route`. (Former load-bearing spelling
+`presona` was renamed to `persona` on 2026-12-20.)
 Protocol: `buspackage`, `BUSPACKAGEMT_NONE/CHAT/PCM/ENDSTREAM/
 MOVEMENT/HELLO/BYE`, `BUSPACKAGEHELLO`, `BUSPACKAGEMOVEINPUT`,
 `BUSPACKAGEMOVESTATE`, `persona-protocol`, PCM 16000 (human/Axon

@@ -168,7 +168,7 @@ registers).
 |---|---|---|
 | `id` | BIGINT UNSIGNED PK | numeric id returned as `userid` by register/login; also the clone id when type is clone. Not the `userid` login token in the hello packet (see login-identity fields below) |
 | `type` | ENUM('maintainer','clone','user') | |
-| `name` | VARCHAR(128) | display name; persona name for a clone (`presona` lookup) |
+| `name` | VARCHAR(128) | display name; persona name for a clone (`persona` lookup) |
 | `email` | VARCHAR(254) NULL | UNIQUE, login name, lowercase; maintainer/user only, NULL for clone |
 | `passwordhash` | VARCHAR(255) NULL | Argon2id; maintainer/user only, NULL for clone |
 | `gender` | VARCHAR(32) NULL | free text, as sent by client |
@@ -179,7 +179,7 @@ registers).
 | `createdat`, `updatedat`, `deletedat` | DATETIME | soft delete |
 
 Clone fields, on the same row (NULL/unused for maintainer/user).
-`presona(name, invars)` is today's partial fetch of a clone row
+`persona(name, invars)` is today's partial fetch of a clone row
 (`owner, name, role, voice`); prompt assembly from it is Brains
 work, never the API's. Avatar and voice are references only —
 GLB files live at Womb/file service, voice samples at
@@ -549,7 +549,7 @@ accepted up to 24 hours and debit on arrival; the balance
 take `balancecredits` below zero, and the balance check stops
 new spend at zero.
 
-### 4.4 `presona` fetch (compatibility)
+### 4.4 `persona` fetch
 
 ```sql
 SELECT o.name AS owner, cl.name, cl.roletext AS role,
@@ -620,7 +620,7 @@ next draft, in one transaction.
 | `login` / `logout` / `isloggedin` | session hash lookup / `revokedat` / expiry |
 | `balance` → `long` | `balancecredits` of the maintainer who owns the token |
 | `userstats` | COUNT(users) per type; online/playing are Axon-live state **[DECISION]** |
-| `presona(name, invars)` → `{owner,name,role,voice}` | clone row fetch from `users` (§4.4), spelling kept |
+| `persona(name, invars)` → `{owner,name,role,voice}` | clone row fetch from `users` (§4.4), spelling kept |
 | `Api-Token` header | `apitokens.tokenhash` lookup |
 | `sessionid` cookie | `sessions.sessionhash` lookup |
 | `getcats/putdata/getdata` remote storage | **gone** — proper records instead (clone rows in `users`, worlds, credits) |
@@ -645,7 +645,7 @@ lowercase `v`.
 
 Modules, one class each: `database` (libmariadb pool, prepared
 statements, transactions), `user` (the one `users` table:
-register/login/sessions, clone records, consent, `presona`),
+register/login/sessions, clone records, consent, `persona`),
 `token` (Api-Tokens, `userid` token issue and user resolve on
 the user row),
 `world` (worlds, members), `map` (draft/

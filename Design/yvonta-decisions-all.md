@@ -51,7 +51,7 @@ on 2026-12-14; items 34–44 are still open for a later round.
    `https://yvonta.net`, pointing to a VPS. There is an HTTP
    redirect on port 80, but that is only to redirect website
    visitors.
-2. **User resolve shape** — new method or extend `presona`; exactly
+2. **User resolve shape** — new method or extend `persona`; exactly
    what it returns for user vs clone. Proposal: returns
    id/type/name/world plus reality, spawn and speak/move
    permissions; for a clone also `voiceid`/`voicesampleref` +
@@ -353,6 +353,8 @@ on 2026-12-14; items 34–44 are still open for a later round.
     Dirk:
 43. **Axon placement** when a second host is real; env prefix
     `PERSONASERVER_*` → `AXON_*` cleanup. [eco 20, axon 8+9]
+    (The env-prefix part was decided 2026-12-15 — see item
+    51; placement stays open.)
     Dirk:
 44. **Legacy deprecation** — PHP AI endpoints and remote-storage
     methods: SDK update, hard cutoff, or compatibility shim (not
@@ -380,3 +382,72 @@ on 2026-12-14; items 34–44 are still open for a later round.
     2026-12-14 ("I have not thought everything through yet");
     decide later, with the Afterlife questions 34–44.
     Dirk:
+51. **Shared config mechanism** — all C applications load
+    config the Yvonta API way: a `CONFIG` module in the API's
+    shape; built-in defaults → a `key=value` config file
+    (lowercase keys, no underscores, `#` comments) via
+    `--config` (with an `<APP>_CONFIG` env fallback and a
+    default `./<app>.conf`) → `<APP>_` environment variables
+    as the override layer only (`YVONTA_`, `AXON_`, `BRAINS_`,
+    `AURA_`). No application invents its own mechanism; no
+    scattered `getenv` reads for settings. Axon was changed
+    to this on 2026-12-15; Brains and Aura follow when built.
+    Dirk: Decided 2026-12-15.
+52. **Language per user** — speech-to-text (and a clone's
+    reply language) needs a language, and the system will be
+    used internationally (mainly the Netherlands, possibly
+    wider), so the language is a parameter the caller
+    supplies, never a hardcoded default. Open question: where
+    does the per-user language live — as a field on the
+    user/clone row in the Yvonta API, returned by userresolve
+    (Muse's preference: language is a property of the
+    person, not of the session), or sent by Aura in the hello?
+    Until decided: Cortex accepts a language per request or
+    stream, Axon passes it through from its `sttlanguage`
+    config key, and when no language is supplied Whisper's
+    own built-in detection is the fallback (no separate
+    detector; the old PHP language detection was for text
+    and is not carried over). Raised by Dirk 2026-12-15;
+    explicitly NOT decided yet and no API change now —
+    revisit later.
+    Dirk:
+53. **A god per world (new user type, in discussion)** —
+    Dirk raised 2026-12-16: a new user type, a **god**, with
+    access to every world, charged with seeing that the
+    world's rules are lived by. Settled so far in the same
+    conversation: the god is an **AI** (not a person at a
+    keyboard); there is **one god per world**, not one god
+    over all worlds; and every world therefore needs its own
+    **rules, made by the group or by the owner of the world**
+    (which gives the world owner of item 50 a first concrete
+    right). Settled further the same evening: what the god
+    may and may not DO is itself defined in the world's
+    rules — a law book (Dirk: "een wetboek, zeg maar") that
+    binds the residents AND the god; there is no fixed
+    platform-wide list of god powers. Perception settled the
+    same evening (Dirk): the god can see and hear EVERYTHING
+    in his world — closed rooms included — but he cannot read
+    thoughts. (A clone's stored memory and biography are not
+    world events and are not seen or heard; the sealed layer
+    is the inner one, per the Brains §11 decisions of the
+    same day.) Oversight settled the same evening: the
+    system administrator reviews the god — currently Dirk
+    himself. Dirk's own addition: a god might also be
+    **voted out** by his world, but that is more technique —
+    noted as a later extension, not now. Still open: where
+    the rules live as data. Nothing built;
+    an idea to think through early, as Dirk put it.
+    Added by Dirk 2026-12-19 (at the flea market, as a nice
+    addition for later — explicitly not for now): the god
+    also keeps the **world news** of his world — a running
+    record of what happens there — published as an **RSS
+    feed on the web, readable via the Yvonta API**, so the
+    world's news can be followed from outside the world too.
+    Fits what was already settled: the god sees and hears
+    everything in his world, so he is the natural keeper of
+    its news; and the news can only ever be about world
+    events, never about thoughts, which he cannot read.
+    Open with it, undecided: where the news items live as
+    data (API storage, alongside the still-open question of
+    where the law book lives), and whether the world's law
+    book also says what counts as news in that world.

@@ -637,7 +637,7 @@ before it is built. Names are proposals where marked.
 | subtitles | existing | Dynamic subtitle rendering. Null-crash fix (§19); per-speaker lines (§6.5). |
 | `lcusrelay` | **removed** (2026-12-14) | LCUS USB relay hardware control. Dirk: it was needed for a demo that has already happened, so it goes out of Aura entirely — not in the architecture, the shutdown chain or the bug list. Recorded here only as history. |
 | `log`, config (`aura.conf`) | existing | Logging via `E(...)`; config file. Credential logging forbidden (§9); double-free fix (§19). |
-| `yvontaapi` (client) | proposed | HTTPS JSON-RPC to Yvonta API: login/logout, persona/world lists, `presona`, join call (§7). No balance/credits display — removed from Aura entirely (2026-12-14). libcurl + cjson, worker thread, double `code/message/data` convention. Name mirrors Axon's `yvontaapi.c/.h` deliberately. |
+| `yvontaapi` (client) | proposed | HTTPS JSON-RPC to Yvonta API: login/logout, persona/world lists, `persona`, join call (§7). No balance/credits display — removed from Aura entirely (2026-12-14). libcurl + cjson, worker thread, double `code/message/data` convention. Name mirrors Axon's `yvontaapi.c/.h` deliberately. |
 | `credentials` | proposed | Secure storage of `sessionid` + `userid` (+ pairing), per platform (§9). The only module that touches credential values. |
 | `participants` | proposed | Nearby participant table: identity, avatar ref, authoritative state, interpolation, speaking state, hearing-set membership for the indicator. |
 | `world` / `scene` | proposed | World scene load (`renderassetref`), map geometry for room names/prediction, camera, movement input → intent. |
@@ -687,8 +687,9 @@ Dirk's rules, as stated 2026-12-12 and recorded in
   (decided in `axon-decisions.md`: opening brace on its own
   line for new files; match the file when editing).
 - Load-bearing spellings stay until a coordinated rename step:
-  `apperence` (Aura callbacks), `presona` (API method). New
-  names are spelled correctly.
+  `apperence` (Aura callbacks). (The API method `presona` was
+  renamed to `persona` on 2026-12-20.) New names are spelled
+  correctly.
 - Before writing a module, read two existing modules end-to-end
   and mirror them. Style mismatch is a defect — it is part of
   why Aura building paused.
@@ -861,16 +862,16 @@ HTTPS POST, `Api-Token` header, results wrapped in
 `code == 0` at both levels — Aura's `yvontaapi` client must
 honour the double convention). Proven methods Aura needs:
 `login`, `register`, `logout`, `isloggedin`, `balance`,
-`userstats`, and **`presona(name, invars)`** → `{owner, name,
-role, voice}` — spelled `presona`, load-bearing. `invars`
+`userstats`, and **`persona(name, invars)`** → `{owner, name,
+role, voice}` (renamed from `presona` on 2026-12-20). `invars`
 carries `location, clothing, datetime, conversationpartner`;
 prompt assembly from `role` + `invars` is Brains work, never
 Aura's and never the API's going forward.
 
-Aura's use of `presona` is therefore narrow: display identity
+Aura's use of `persona` is therefore narrow: display identity
 (name, owner) for a known persona name. Aura must not render
 `role` as a system prompt, must not use `voice` to synthesise
-anything, and must not treat a successful `presona` fetch as
+anything, and must not treat a successful `persona` fetch as
 "the clone is present" — presence is a brain in Axon, not a
 record in the API.
 
@@ -908,7 +909,7 @@ are stated here so the API steps can satisfy them:
 
 Until 1–4 land, Aura development runs against a **mock API**
 (same approach as Axon's mock, `axon-design.md` §5.5):
-login, presona, clone/world lists, join, refusal cases — so
+login, persona, clone/world lists, join, refusal cases — so
 Aura steps are testable before the API finishing work, with no
 real credentials and no invented server behaviour baked into
 the client.
@@ -1411,6 +1412,20 @@ for the maintainer; user settings never write there.
   provider keys. Canonical host (`yvonta.net` vs `yvonta.com`)
   is an open API decision; Aura takes base URLs from config so
   the answer lands in one place.
+- **Config mechanism (decided 2026-12-15):** Aura follows the
+  shared rule for all C applications (ecosystem design §15,
+  consolidated decision 51): defaults → a `key=value`
+  `aura.conf` file (lowercase keys, no underscores, `#`
+  comments) whose path comes from `--config`, with an
+  `AURA_CONFIG` environment fallback and a default
+  `./aura.conf` → `AURA_<KEY>` environment variables as the
+  override layer only. Honest status: Aura's current setup —
+  `aura.conf` sourced into environment variables by
+  `run.sh`/`aura.sh`, with the C code reading those variables
+  (e.g. the `PERSONACLIENT_*` dev credentials in §9.4) — only
+  approximates this rule. The C-side `CONFIG` module in the
+  Yvonta API's shape is the target when Aura is built further;
+  Aura's code does not have that module yet.
 - Build: CMake as today, Linux + Android; `-Wall -Wextra`
   clean; ASan as a build option for development, off in
   release (mirroring Axon). Version string in binary, About
@@ -1433,7 +1448,7 @@ for the maintainer; user settings never write there.
   cache key/eviction, VAD gating, jitter drop-late, viseme
   smoothing, subtitle line handling. The §19 bug list becomes
   regression tests first.
-- **Contract:** mock Yvonta API (login, presona, lists, join,
+- **Contract:** mock Yvonta API (login, persona, lists, join,
   refusals, double error convention) and mock Womb (existing
   `test/mock_womb.py` pattern) — Aura steps testable with no
   real server, no real credentials.
@@ -1503,7 +1518,7 @@ conversation work, not a later extra.
    Womb body in clonemanager, cache, placeholder fallback.
    Dirk's build is the real test (§2.3).
 4. **`yvontaapi` client + home:** login, persona list
-   (API/mock), presona display, join flow, joining states.
+   (API/mock), persona display, join flow, joining states.
 5. **Conversation polish:** per-speaker streams, jitter/mix,
    subtitles per speaker, state rendering
    (listening/thinking/speaking), echo ducking **and AEC**
@@ -1647,7 +1662,7 @@ Still open:
 | Bug list §19 (payloadlen, shutdown, subtitle null, log double-free, ring races, no reconnect, clonemanager leak) | Proven | Earlier review |
 | `clonewomb`/`wombclient` delivered, mock-tested, not integrated in full Aura build | Proven | Step-1 delivery + `INTEGRATION.md` |
 | Womb wearable API (hair/clothing/shoes/glasses, catalogue, cache) | Proven | Wearable API delivery 2026-12-10 |
-| API methods `login/register/logout/isloggedin/balance/userstats/presona`, double error convention, `Api-Token` + `sessionid` | Proven (client-side) | EgoLink via `yvonta-api-design.md` §3.1 |
+| API methods `login/register/logout/isloggedin/balance/userstats/persona`, double error convention, `Api-Token` + `sessionid` | Proven (client-side) | EgoLink via `yvonta-api-design.md` §3.1 |
 | Axon voice + shared STT/TTS, API no-AI, Brains all thinking in text, hello/bye/PCM 16000, rooms, spatial gain, movement authority | Designed (Dirk, 2026-12-13; speech amendment 2026-12-14) | This document §6; ecosystem design §2.1 (companion Axon documents predate the amendment) |
 | One `users` table maintainer/clone/user; avatar reference fields; worlds/maps records | Designed, not in code | `yvonta-api-datamodel.md` |
 | Brains repo has code | **False today** — README only, 1 commit | Public repo, checked 2026-12-13 |
@@ -1664,7 +1679,7 @@ Still open:
 - `axon-design.md` — protocol, presence, rooms, spatial audio,
   Brains contract, style contract, roadmap.
 - `yvonta-api-design.md` — API as proven by EgoLink, auth
-  credentials, `presona`, gaps.
+  credentials, `persona`, gaps.
 - `yvonta-api-datamodel.md` — `users` types, avatar/world/map
   records, login identity fields.
 - `axon-decisions.md` — decided vs open, sorted by blocking.

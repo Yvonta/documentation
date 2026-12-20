@@ -422,7 +422,7 @@ from the repo (`main`, 6 commits):
 | `yvontallm.*`, `yvontastt.*`, `yvontatts.*` | Empty placeholder files for self-hosted provider clients. | LLM placeholder retires (LLM is Brains). STT/TTS placeholders are superseded by the shared speech module `speech.c/.h` (§6); the other Yvonta client Axon needs is auth/context forwarding (`yvontaapi.c/.h`). |
 | `commons.c/.h` | Defensive parsers, env-var-with-default (`COMMONS_GETENVIROMENTOR`), `BOOL/TRUE/FALSE`. | Stays. |
 | `log.c/.h`, `linkedlist.c/.h` | Logging (callback + optional in-memory list), thread-aware linked list. | Stays; `E(...)` debug logging (§5.5). |
-| `config.h` | Empty. Configuration is via environment variables (see §2.3). | Stays empty/process config only. |
+| `config.h` | Was empty: configuration was via environment variables (see §2.3). | **Superseded 2026-12-15:** Axon has a real `config.c/.h` `CONFIG` module in the Yvonta API's shape (§12), implemented in the 2026-12-15 build, when Dirk decided all C applications load config the same way. |
 
 Dependencies (`CMakeLists.txt`): C11, `pthread`, `libwebsockets`,
 `libcurl`, `cjson`. AddressSanitizer is compiled in by default
@@ -496,6 +496,21 @@ participant (§5.5), so Axon config holds no LLM/persona keys. The canonical API
 port-80 HTTP redirect only redirects website visitors. Axon
 config takes that base URL.
 
+**Update 2026-12-15 — the config mechanism itself changed.**
+The environment-variables-only setup above is history. Dirk
+decided that **all C applications load configuration the
+Yvonta API's way** (ecosystem design §15, consolidated
+decision 51), and Axon was changed to match on 2026-12-15:
+a `CONFIG` module in the API's shape loads built-in defaults
+→ a `key=value` config file (lowercase keys, no underscores,
+`#` comments) whose path comes from `--config`, with an
+`AXON_CONFIG` environment fallback and a default
+`./axon.conf` → `AXON_<KEY>` environment variables as the
+**override layer only**. The `AXON_*` prefix therefore
+remains — as the override layer, not as the mechanism — and
+the older `PERSONASERVER_*` prefix stays history. No Axon
+setting is read through scattered `getenv` calls anymore.
+
 ### 2.4 Honest limits of today
 
 - **One persona for everybody.** One global STT/LLM/TTS and one
@@ -549,7 +564,7 @@ thrown away.
 |---|---|---|---|
 | `users` (maintainer/clone/user), Api-Tokens, sessionid, userid | **Owns**: one `users` table, `type` enum maintainer/clone/user; `register`/`login`/`logout`, token issue/revoke (`apitokens.userid` → maintainer), resolving `userid` (login token for a user/clone `users` row, scoped by `apitokenid` — **not** a session id or a numeric `userid` foreign key; a maintainer has none) | Presents its clone's `apikey + userid` in hello, like a user | Receives hello, forwards `apikey + userid` to the API for auth/context, never stores them beyond the session |
 | Sessions | **Owns** user sessions (`sessionid` for app/API calls) and resolving hello credentials to user/clone/world context | Holds LLM provider credentials (Cortex/Grok keys) and API credentials for fetching clone data / reporting usage | Holds the live connection + runtime state for the session's duration only; the socket hello carries no `sessionid` |
-| Clones | **Owns**: clone rows in `users` (`type=clone`, behind `presona`: `ownerid`, persona, voice, avatar reference, consent; no password) (GLB served by Womb/file service). A clone's history/memory is **not** an API record — Brains keeps it locally (§8.4) | **Runs** the clone mind: per-clone runtime; fetches clone data from API, assembles persona/memory into prompts itself | Knows a participant is present, its display identity and position, and — for TTS only — its `voiceid`/`voicesampleref` + `consentcloud` from the API context; **not** persona prompt/memories; no clone thinking logic |
+| Clones | **Owns**: clone rows in `users` (`type=clone`, behind `persona`: `ownerid`, persona, voice, avatar reference, consent; no password) (GLB served by Womb/file service). A clone's history/memory is **not** an API record — Brains keeps it locally (§8.4) | **Runs** the clone mind: per-clone runtime; fetches clone data from API, assembles persona/memory into prompts itself | Knows a participant is present, its display identity and position, and — for TTS only — its `voiceid`/`voicesampleref` + `consentcloud` from the API context; **not** persona prompt/memories; no clone thinking logic |
 | Worlds & rules | **Owns** world/rules records and `worldmembers` (`userid` may be any `users.type`) — dedicated records/methods are finishing work (`yvonta-api-design.md` §3.2, §9) | Reads autonomy/conversation rules that govern its clones' behaviour | Hosts live realities from those definitions; enforces presence/room/audio rules during the session |
 | Permissions/consent | **Owns**: who may talk to/embody/steward a clone, world membership, cloud-routing consent, recording/transcription consent | Honours consent for listening/transcribing; signals when it is recording/transcribing (§11) | Enforces the access answer it was given at hello; decides nothing itself |
 | AI / speech providers | **No AI, no proxying**: no Cortex/Grok/ElevenLabs calls, no clone-data injection, no STT/LLM/TTS endpoints going forward (PHP `llm.php`/`tts.php`/STT legacy) | **Owns the LLM**: calls Cortex (primary) **directly** for LLM; Grok/ElevenLabs only for testing or a machine without a GPU — never a load-based backup; LLM provider keys held by Brains | **Owns shared speech (STT/TTS)**: Axon-side speech module directs STT/TTS and calls Cortex as the shared speech service (Whisper/Chatterbox, decided 2026-12-14, option B, §7.4); speech keys/endpoints kept out of core room logic |
@@ -719,10 +734,11 @@ Core concepts:
   it is not an API record (§8.4). A clone
   exists independent of any world; it *visits* or *lives in*
   worlds. In Axon a clone is simply a participant whose
-  connection happens to come from Brains. Note the protocol
-  spelling: the method is **`presona`** — a load-bearing
-  misspelling, spelled exactly everywhere
-  (`yvonta-api-design.md` §3.1).
+  connection happens to come from Brains. Note the spelling:
+  the method is **`persona`** — it was the misspelled
+  `presona` until Dirk's rename of 2026-12-20 (EgoLink was
+  never really in use, so no compatibility was kept;
+  `yvonta-api-design.md` §3.1).
 - **Brain** — one clone's live mind in the Brains project (§8):
   connects to Axon as that clone (own `Api-Token + userid`
   per clone), receives text, decides, replies in text, moves
@@ -803,7 +819,7 @@ and the Yvonta API; Axon never sees it.
    authentication and context, and assembles the session from
    existing calls:
    - **Resolve user (decided 2026-12-14)** — a **separate** API
-     method (not `presona` extended): Axon sends `apikey`
+     method (not `persona` extended): Axon sends `apikey`
      (as `Api-Token` header) + `userid`, the API answers
      whether the participant has permission, and returns a
      `sessionid` to Axon that is **valid for that one Axon
@@ -817,7 +833,7 @@ and the Yvonta API; Axon never sees it.
      `apitokenid` scope, `userexpiresat`/`userrevokedat`,
      `lastseenat`; unique (`apitokenid`, `userhash`)) live
      on that row. Honest gap: no proven API method takes
-     `userid` today — `presona` takes a persona *name* — so
+     `userid` today — `persona` takes a persona *name* — so
      this separate resolve method is API finishing work; until
      it lands, the mock API (§5.5, §13) implements the resolve
      shape so Axon can be built and tested. What Axon must
@@ -877,8 +893,8 @@ and the Yvonta API; Axon never sees it.
 
 | Axon needs | Real API today | Gap |
 |---|---|---|
-| Validate maintainer app + `users` row | Hello `apikey + userid`; `apikey` forwards as `Api-Token` header | **Separate user-resolve method decided (2026-12-14)** — not `presona` extended; it returns a `sessionid` valid for that one connection only. Not built yet: API finishing work; mock implements it meanwhile (§5.1) |
-| Display identity + participant kind (+ speech context for clones) | `presona(name, invars)` → `owner, name, role, voice` | User resolve returns `id`/`type`/`name`/`world` directly; for clones it may also return `voiceid`/`voicesampleref` + `consentcloud` for Axon TTS (2026-12-14), never persona prompt/memories |
+| Validate maintainer app + `users` row | Hello `apikey + userid`; `apikey` forwards as `Api-Token` header | **Separate user-resolve method decided (2026-12-14)** — not `persona` extended; it returns a `sessionid` valid for that one connection only. Not built yet: API finishing work; mock implements it meanwhile (§5.1) |
+| Display identity + participant kind (+ speech context for clones) | `persona(name, invars)` → `owner, name, role, voice` | User resolve returns `id`/`type`/`name`/`world` directly; for clones it may also return `voiceid`/`voicesampleref` + `consentcloud` for Axon TTS (2026-12-14), never persona prompt/memories |
 | World definition/rules + map (presence/audio subset) | No world/map records in code yet; `usersplaying` hint in `userstats` | World records + map storage/endpoints designed (datamodel §3.6, §7.6); API finishing work |
 | Avatar/wearables to render | Avatar reference in API record; GLB served by Womb/file service, client loads | None for Axon (it never touches GLBs) |
 | Presence, movement, rooms, hearing sets, realities | Definitions designed, not in code | Axon's own job (§7, §9); API stores world/map definitions, Axon loads + compiles (§7.6) |
@@ -1617,7 +1633,7 @@ One runtime per live clone:
   humans see responsiveness before the voice starts (§8.5).
 - **Think:** Brains fetches clone data from the Yvonta API
   (clone row in `users`: persona, voice —
-  `presona` + clone endpoints) and **assembles
+  `persona` + clone endpoints) and **assembles
   the prompt in Brains**:
   personality + its own locally kept history/memories +
   relationship notes + `invars`
@@ -2067,7 +2083,7 @@ Rules:
   protocol is live voice, text, shared speech conversion,
   movement and presence only. There is no package type that
   asks Axon to think (no LLM/persona/memory request).
-- **Spelling is protocol:** `presona` on the API side,
+- **Spelling is protocol:** `persona` on the API side,
   `userid`/`apikey` field names on the socket
   side — spelled exactly, renamed only in coordinated
   migrations (§14).
@@ -2250,14 +2266,17 @@ by policy toggle. That makes consent concrete and visible:
   container needs no volume — stateless is a deployment
   feature. GPU belongs to Cortex on the Brains machine, not to
   Axon.
-- **Config:** Axon env config is process concerns only: listen
+- **Config:** Axon config is process concerns only: listen
   port, TLS certs, Yvonta API base URL, limits, log level.
-  LLM provider/persona env vars are gone from Axon entirely;
-  speech-layer env vars (STT/TTS Cortex/provider endpoints for
-  `speech.c/.h`) are Axon's, kept separate from room logic. Keep
-  `PERSONASERVER_*` prefix or migrate to `AXON_*` with
-  backwards compatibility **[DECISION]**. Validate at startup,
-  fail loudly with the missing variable named (today's
+  LLM provider/persona settings are gone from Axon entirely;
+  speech-layer settings (STT/TTS Cortex/provider endpoints for
+  `speech.c/.h`) are Axon's, kept separate from room logic.
+  The env-prefix question is **decided 2026-12-15**: the
+  `AXON_*` prefix remains, as the override layer of the
+  shared config mechanism (§2.3 update) — defaults →
+  `axon.conf` `key=value` file via `--config` → `AXON_*` env
+  override; `PERSONASERVER_*` is history. Validate at startup,
+  fail loudly with the missing setting named (today's
   behavior — keep). Brains config (Axon address, API base URL,
   local Cortex endpoints, provider keys, clone provisioning,
   limits) lives on the local
@@ -2384,7 +2403,10 @@ contract.
   pattern) — a style reference; provider switching itself lives
   in Brains now (§8.2).
 - Configuration via `COMMONS_GETENVIROMENTOR(name, default)`;
-  fail loudly.
+  fail loudly. (**Superseded 2026-12-15:** settings now load
+  through the `config` module — the shared config mechanism,
+  §2.3/§12. The commons helper remains a utility, but no
+  setting flows through it. Fail loudly stays.)
 - Logging/debug via the `E(...)` macro from `log.h` (`LOG_MSG`),
   not scattered `printf` (except `main`'s log callback itself).
 - Includes grouped: system, then project. Blank line between
@@ -2411,10 +2433,12 @@ contract.
   Thinking lives in Brains, LLM keys in Brains; speech keys
   only in Axon's speech module (§6, §8).
 - Typos that become API (`RECIEVE`, `GETENVIROMENTOR`,
-  `verlocity`, `APPEARENCE` in Aura; `presona` in the Yvonta
-  API): keep existing names for compatibility, spell
-  new names correctly, rename old ones only in a dedicated step
-  with all clients updated in the same step.
+  `verlocity`, `APPEARENCE` in Aura): keep existing names for
+  compatibility, spell new names correctly, rename old ones
+  only in a dedicated step with all clients updated in the
+  same step. (The Yvonta API's `presona` was renamed to
+  `persona` that way on 2026-12-20, at Dirk's decision and
+  without a compatibility alias.)
 - ASan always on; old copies in tree (`ollama-old1.c`) — archive
   or delete in a cleanup step.
 - Mixed `bool`/`BOOL` — new code uses `BOOL` at module
@@ -2504,8 +2528,8 @@ the step says so, server working after every step.
    (+`ollama-old1.c`)/`llmmanager` and the empty `yvontallm`
    placeholder move to Brains or retire; the STT/TTS modules
    fold into / are superseded by `speech.c/.h`; LLM
-   provider/persona env vars leave Axon config (speech env
-   vars stay, §12); ASan build option; README with build/run
+   provider/persona settings leave Axon config (speech
+   settings stay, §12); ASan build option; README with build/run
    docs; protocol spelling migration only if coordinated with
    clients. Done when the Axon binary contains no LLM, no LLM
    provider keys, and no prompt — and Santa still speaks,
@@ -2682,8 +2706,10 @@ policy and the can-wait list; deliberately not decided yet):
    hot-reload notify (§7.6).
 5. Public worlds (can wait).
 6. Axon placement when a second host is real (§9.2); env
-   prefix `PERSONASERVER_*` → `AXON_*` cleanup (§12); voice
-   relay module name (§6).
+   prefix `PERSONASERVER_*` → `AXON_*` cleanup (§12) —
+   **decided 2026-12-15:** `AXON_*` stays, as the env-override
+   layer of the shared config mechanism (consolidated item
+   51); voice relay module name (§6).
 7. Legacy deprecation: PHP AI endpoints and remote-storage
    methods — SDK update, hard cutoff, or compatibility shim.
 

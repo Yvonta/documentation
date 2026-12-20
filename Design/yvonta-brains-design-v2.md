@@ -10,7 +10,9 @@ build step by itself.
 **Companion documents:** `yvonta-ecosystem-design.md` (how everything
 fits), `axon-design.md` (the Brains contract from Axon's side),
 `yvonta-api-design.md` and `yvonta-api-datamodel.md` (records,
-credits, consent), `yvonta-afterlife-design.md` (resident clones,
+credits, consent), `yvonta-brains-datamodel.md` (this design's
+storage, field by field: the twelve tables of the clone's
+encrypted MariaDB), `yvonta-afterlife-design.md` (resident clones,
 consent and continuity), `yvonta-aura-design.md` (what the human's
 client expects).
 
@@ -1427,7 +1429,9 @@ scoring in Brains meanwhile).
 stores, with the vector index become an embeddings table,
 plus the blind-index token table that encrypted keyword search
 needs, the timeline spine, and the source-document store;
-nothing else is stored):
+nothing else is stored). The full datamodel for these twelve
+tables — columns, payload contents, indexes, lifecycle — lives
+in the companion document `yvonta-brains-datamodel.md`:
 
 | # | Table | Holds |
 |---|---|---|
@@ -1604,6 +1608,7 @@ this document.
    itself may *speak* a thought when it chooses, as a person
    may. Stewards get existence-level signals only (the clone is
    thinking normally / budgets are being hit), never content.
+   **Dirk: Decided 2026-12-16 — agreed as recommended.**
 2. **Think budget default.** How much idle thinking is a clone
    allowed before the meter matters — a cost and character
    question at once (a clone that thinks twice an hour is a
@@ -1612,6 +1617,10 @@ this document.
    sized for roughly one thought per few minutes of idle
    wakefulness on the local model, tune after the first resident
    runs; consolidation capped nightly, separately.
+   **Dirk: Decided 2026-12-16 — with his rates: in conversation
+   think MORE often, out of conversation LESS often, and at
+   night one short period that processes everything — the
+   dream.**
 3. **May thoughts or experiences ever be deleted?**
    **Recommendation:** no — consistent with the decided memory
    rule (cannot be turned off, forgetting is summarising and
@@ -1620,6 +1629,8 @@ this document.
    deletion. Flagged because thoughts feel more intimate than
    memories, and Dirk should say so explicitly if he wants the
    same rule to cover them.
+   **Dirk: Decided 2026-12-16 — agreed: never deleted; only
+   deleting the clone deletes everything.**
 4. **Emotion taxonomy sign-off.** The three tiers in §3.1
    (Plutchik's eight mains, the sub and nuance lists) are
    Muse's selection. **Recommendation:** Dirk approves or
@@ -1627,21 +1638,30 @@ this document.
    pride, shame/guilt and envy, and whether `boredom` belongs
    under disgust — because the taxonomy becomes data that
    everything else keys on.
+   **Dirk: Decided 2026-12-16 — the taxonomy stands as
+   written, including those placements.**
 5. **Embedding usage reporting.** §5.2 proposes folding
    embedding tokens into `stage = llm` reports.
    **Recommendation:** accept for v1 of Brains v2 (no API
    change); revisit if embedding volume ever needs its own
    price line.
+   **Dirk: Decided 2026-12-16 — NOT folded in: embedding usage
+   gets its OWN tariff. The API's usagereport gains a separate
+   embedding stage (own price line); a small API follow-up,
+   noted, not built yet.**
 6. **One model for thinking, or a smaller one?** Background
    thoughts could run on a smaller/faster local Ollama model
    than conversation replies. **Recommendation:** same model at
    first (voice and quality of thought stay the person's);
    make `thinkmodel` a config key so a smaller model is a
    deployment choice, not a redesign.
+   **Dirk: Decided 2026-12-16 — agreed as recommended.**
 7. **May the clone speak a thought unprompted?** Thoughts
    propose; today the decide step + autonomy already gate all
    initiation. **Recommendation:** keep that gate unchanged —
    a thought is never a speaking permission by itself.
+   **Dirk: Decided 2026-12-16 — agreed: the decide-step gate
+   stands unchanged.**
 8. **Smart-object property source and event relay.** §7.1
    proposes properties in the published map's object data
    (the Afterlife §3A.3 extension) with per-type defaults in
@@ -1651,11 +1671,16 @@ this document.
    object *simulation* stays out of Brains (the object's Lua
    behaviour is the world's, the consequence for the clone is
    Brains').
+   **Dirk: Decided 2026-12-16 — with his correction: the smart
+   objects come from the Yvonta API (the map-storage extension
+   of §3A). Needed for Afterlife, so NOT now — deferred with
+   the Afterlife work.**
 9. **Emotion in the voice.** Brains is text; emotion reaches a
    human listener only through word choice (Axon TTS is
    consent- and session-bound, v1 §7.3). **Recommendation:**
    accept for this design; if prosody-from-emotion is ever
    wanted, it belongs to Axon's speech layer design, not here.
+   **Dirk: Decided 2026-12-16 — agreed as recommended.**
 10. **Memory-key backup and escrow.** The encrypted memory
     (§9.3) is exactly as safe as its key: an encrypted dump
     without the key is unrecoverable, and for an Afterlife
@@ -1669,6 +1694,7 @@ this document.
     resident Afterlife clone, naming the steward who may restore
     the key, and no one else. Never escrow the key with the API
     or in the same backup as the dump.
+    **Dirk: Decided 2026-12-16 — agreed as recommended.**
 11. **Visible bookkeeping in the encrypted database.** §9.3
     keeps only ids, timestamps, type/provenance tags and
     importance in plaintext, so candidate selection stays
@@ -1680,6 +1706,8 @@ this document.
     the cost is real: Brains would have to decrypt broad record
     sets for every retrieval, and the bounded-candidate design
     of §5.3 would fall away.
+    **Dirk: Decided 2026-12-16 — confirmed: the filing labels
+    are bookkeeping, not personal data.**
 12. **Who may request a biography export?** §4.7 makes a
     written biography the most complete form a clone's memory
     can take — the clone's own life, the original's, or both.
@@ -1692,6 +1720,12 @@ this document.
     follows the Afterlife consent rules for the person's own
     material — maintainer/steward only, never visitors. A
     combined export needs both sides satisfied.
+    **Dirk: Decided 2026-12-16, REVISED the same evening —
+    biography exports belong to the clone alone. Nobody may
+    export a biography, the super admin (Dirk himself)
+    included; only the clone himself may export his own
+    biography. (This supersedes Dirk's first call of the same
+    day, super-admin-only, and the recommendation above.)**
 13. **Inherited closeness: starting level, or earned?**
     §4.8 gives the clone his own standing with the original's
     people, kept separate from the inherited one. Does his
@@ -1711,6 +1745,9 @@ this document.
     *marked as inherited* — he holds the closeness as
     something given that his own life must now make true,
     and the design lets him know the difference.
+    **Dirk: Decided 2026-12-16 — agreed as recommended:
+    inherited closeness is the starting chapter, with both
+    guards.**
 
 ---
 

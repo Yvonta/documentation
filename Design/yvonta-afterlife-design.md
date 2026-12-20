@@ -1646,7 +1646,8 @@ answer. Inline **[DECISION]** markers above point here.
   once per utterance only when a human needs audio:
   `axon-decisions.md` (2026-12-14 revision).
 - Yvonta API scope (no AI, no remote storage), one `users` table
-  (`maintainer`/`clone`/`user`), maintainer pays, `presona` spelling,
+  (`maintainer`/`clone`/`user`), maintainer pays, `persona` spelling
+  (renamed from `presona` on 2026-12-20),
   legacy PHP AI endpoints moving to Brains: `yvonta-api-design.md`.
 - MariaDB model, lowercase naming, `worlds`/`worldmembers`/
   `mapversions` geometry JSON + draft/publish/rollback, clone fields

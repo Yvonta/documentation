@@ -327,8 +327,9 @@ loaded. The local default stays simple.
   character-creator UI lives in Aura (above).
 - **EgoLink** is the C# Unity client/SDK: accounts, persona
   lookup, avatar generation, and the Axon socket for Unity apps.
-  Its protocol spelling **`presona`** is load-bearing and stays
-  exact everywhere until a coordinated migration renames it.
+  Its protocol spelling was **`presona`** until Dirk's rename
+  of 2026-12-20: the method is `persona` now, with no
+  compatibility alias (EgoLink was never really in use).
 - **Afterlife** is the worlds product (Unity project today):
   worlds where clones live and talk to clones and visiting
   users, built on worlds/realities (Axon), resident brains
@@ -570,7 +571,7 @@ needs for TTS. Persona text, memories and balance are **not** in
 the resolve result; Brains fetches the clone record itself via
 its own API access, and its memories are its own (§2.3). User
 resolve is a **separate API method**, not an extension of
-`presona`. The same token value under
+`persona`. The same token value under
 two Api-Tokens means two different rows; resolve always scopes
 by token first. One login identity per row in v1.
 
@@ -624,7 +625,7 @@ by token first. One login identity per row in v1.
 |---|---|---|---|---|
 | Maintainers, users, clones (`users`) | Yvonta API / MariaDB | Apps/dashboard via API; clone rows by owner/maintainer | API itself; Brains (clone row); Axon only via resolve result | One table, `type` says which; login-identity and clone fields on the row |
 | Api-Tokens, sessions | Yvonta API / MariaDB (`apitokens`, `sessions`) | API at issue/login | API at auth | Hashes only, shown once |
-| Persona/role text, personavars, voice/avatar references, consent, stewards | Clone row in `users` | Owner/maintainer via API | Brains (fetch + assemble); `presona` compatibility fetch | API returns raw; Brains renders/assembles |
+| Persona/role text, personavars, voice/avatar references, consent, stewards | Clone row in `users` | Owner/maintainer via API | Brains (fetch + assemble); `persona` compatibility fetch | API returns raw; Brains renders/assembles |
 | Memories / history | **Brains-local store** (the clone's own machine) | Brains (extraction, locally) | Brains (recall for prompt) | **Decided 2026-12-14:** the clone keeps its own history locally and cannot be made to forget; no API table, no API endpoint, no write-back |
 
 | Worlds, members, rules | Yvonta API (`worlds`, `worldmembers`) | World owner/editors via API | Axon (presence/audio subset), Brains (behaviour subset), clients | One definition, two readers |
@@ -675,7 +676,7 @@ companion documents say what exists today.
    hash + `apitokenid` scope stored on the user row. The app
    stores the token on the user's device.
 4. The user (or maintainer) creates a clone (design: clone
-   create/edit/list; today only the `presona` fetch is proven):
+   create/edit/list; today only the `persona` fetch is proven):
    the API inserts a `users` row with `type=clone`, `ownerid`
    set, name, persona/role text, personavars, consent flags,
    and no password. Voice and avatar references are bound in
@@ -746,7 +747,7 @@ deployment, never as load backup.
 1. **Brain joins.** Brains starts the clone's runtime (one
    process for this one clone): it
    fetches the clone row from the API
-   (Api-Token + clone `userid`; `presona` today, dedicated
+   (Api-Token + clone `userid`; `persona` today, dedicated
    clone-row endpoint by design — there are no memory endpoints),
    loads the clone's own local history/memories, reads the consent flags,
    checks the maintainer's balance, and assembles the persona
@@ -1105,9 +1106,9 @@ above.
   double `code/message/data` convention — new methods follow
   it or shipped clients break). Proven methods: `register`,
   `login`, `logout`, `isloggedin`, `balance`, `userstats`,
-  `presona`. Legacy remote-storage methods retire.
+  `persona`. Legacy remote-storage methods retire.
 - **Axon-facing surface is minimal**: user resolve — a separate
-  method (not `presona` extended): Axon presents
+  method (not `persona` extended): Axon presents
   `apikey + userid`, the API answers whether the participant has
   permission and returns a `sessionid` valid for that one Axon
   connection, plus the participant context Axon needs
@@ -1199,7 +1200,7 @@ step says so, and the system works after every step.
 | 4 | **Womb**: wearable/API shape alignment with clients, avatar reference flow into the API, authorization (signed URLs, decided) | API clone row + avatar reference; client needs (Aura incl. its Birth creator/EgoLink) | Product-quality bodies in every client | Dirk's order, third (fourth with Brains inserted). Womb already generates; this is alignment, not a rewrite |
 | 5 | **Aura**: hello auth fixes (send hello, rename field to `userid`, real credentials), wearable loading, idle/camera work | Axon protocol; Womb wearables; API-issued user token | Dirk's own client as a full participant | Dirk's order, fourth (fifth with Brains inserted). Small hello fixes may need to land with Axon step 1 where shapes change |
 | — | **Birth**: **incorporated into Aura as a UI made in C** (decided 2026-12-14) — not a separate step | Womb API only | The character-creator function inside Aura | The standalone JS web app does not grow and is not the product path; it was a concept/test client for Womb |
-| — | **EgoLink** alignment *(parallel)*: hello added, legacy AI/storage calls retired, SDK credit/balance surface | API + Axon shapes as they land | Outside Unity developers | Moves with the API/Axon steps that change shapes; `presona` spelling kept |
+| — | **EgoLink** alignment *(parallel)*: hello added, legacy AI/storage calls retired, SDK credit/balance surface | API + Axon shapes as they land | Outside Unity developers | Moves with the API/Axon steps that change shapes; `persona` spelling kept |
 | 6 | **Afterlife** *(inserted, last)*: first world end to end — world/map records, resident clones, visitor flow, consent disclosure | API worlds/maps/credits, Axon realities/rooms, Brains residents/arbitration, a client (Aura or Unity) | The worlds product | Last because it is the composition of everything else. First world choice is **[DECISION]** (proposal: small family home) |
 
 Dependency rules that keep the order honest:
@@ -1457,11 +1458,25 @@ Detail: `axon-design.md` §11, `yvonta-api-design.md` §2.4/§7.2/§10.
   `E(...)` macro, no scattered `printf`. Wire-format structs
   in `buspackage.h` are the existing exception: protocol data,
   not a class.
+- **Shared config mechanism (decided 2026-12-15):** every C
+  application in the ecosystem — the Yvonta API, Axon, Brains
+  and Aura — loads its configuration the Yvonta API's way,
+  through a `CONFIG` module in the API's shape. Load order:
+  built-in defaults → a `key=value` config file (lowercase
+  keys, no underscores, `#` comments) whose path comes from a
+  `--config` argument, with an `<APP>_CONFIG` environment
+  fallback and a default `./<app>.conf` → environment
+  variables as the override layer only, named `<APP>_<KEY>`
+  in capitals (`YVONTA_` for the API, `AXON_` for Axon,
+  `BRAINS_` for Brains, `AURA_` for Aura). No application
+  invents its own config mechanism, and no setting is read
+  through scattered `getenv` calls.
 - **Database and JSON names:** all lowercase, no underscores,
   no camelCase — tables, fields, indexes, enum values, and
   geometry/rules keys alike.
-- **Spelling is protocol:** `presona` (API method), `userid` /
-  `apikey` (hello fields), and existing load-bearing
+- **Spelling is protocol:** `persona` (API method; spelled
+  `presona` until the coordinated rename of 2026-12-20),
+  `userid` / `apikey` (hello fields), and existing load-bearing
   misspellings in clients are spelled exactly, renamed only in
   coordinated migrations with all clients updated in the same
   step. New names are spelled correctly.
@@ -1491,7 +1506,7 @@ undecided; nothing here closes them.
    VPS. The port-80 HTTP redirect exists only to redirect website
    visitors.
 2. **User-resolve shape** — a **separate API method** (not
-   extending `presona`): Axon asks the API whether the participant
+   extending `persona`): Axon asks the API whether the participant
    in the hello (`apikey + userid`) has permission; the API
    returns a `sessionid` to Axon, plus the participant context
    Axon needs (for a clone also `voiceid`/`voicesampleref`).
@@ -1620,7 +1635,9 @@ undecided; nothing here closes them.
     item 39.)
 20 (rest). **Axon placement model** when a second host is real;
     `PERSONASERVER_*` → `AXON_*` env-prefix cleanup.
-    (Consolidated item 43.)
+    (Consolidated item 43. The env-prefix part was decided
+    2026-12-15: `AXON_*` remains, as the override layer of the
+    shared config mechanism — §15, consolidated item 51.)
 23. **Product client emphasis** — Aura (C) versus Unity
     (EgoLink + persona-cloning + Afterlife) for the first public
     slice, and what persona-cloning and Afterlife each own as
@@ -1653,7 +1670,7 @@ are marked as such.
 | `Yvonta/aura` | Public C client, 12 commits; README: real-time AI persona client, FFT + vowel lip-sync, raylib 3D, Linux x86_64 + Android arm64, WebSockets to Axon, `.deb` packaging, CC0 | README still describes Axon as handling "AI persona logic" — that is the pre-2026-12-13 split and is superseded by §2. Hello ordering bug, `creatureid` field name, clone modules: from companion documents/memory, not re-read here |
 | `Yvonta/persona-cloning` | Public Unity application, 18 commits; description: create, personalize, and interact with lifelike 3D AI digital clones of themselves or loved ones; CC0 | Which backend calls it makes (presumably EgoLink/API/Axon/Womb) was not read. Its exact product boundary vs Afterlife is **[DECISION]** (§16.23) |
 | `Yvonta/documentation` | Public Obsidian vault, 13 commits, `Design` folder; "documentation of the Persona Cloning project" | Contents not re-read here. Per `yvonta-api-design.md` §6: vision/intent (persona cloning, Womb, memory RAG, metering, a proposed PostgreSQL model, roadmap), not live API truth; where it conflicts with EgoLink or §2, it loses |
-| `Yvonta/egolink` | Public Unity API client package (`Runtime`, `package.json`), 11 commits; description: avatar creation, TTS/STT, LLM responses, voice- and persona cloning; CC0 | Method-level facts (`register`/`login`/`balance`/`presona`, `Api-Token`, `sessionid`, legacy storage and AI endpoints, Axon socket without auth) are client-proven per `yvonta-api-design.md`, read 2026-12-12 — not re-verified file by file here |
+| `Yvonta/egolink` | Public Unity API client package (`Runtime`, `package.json`), 11 commits; description: avatar creation, TTS/STT, LLM responses, voice- and persona cloning; CC0 | Method-level facts (`register`/`login`/`balance`/`persona`, `Api-Token`, `sessionid`, legacy storage and AI endpoints, Axon socket without auth) are client-proven per `yvonta-api-design.md`, read 2026-12-12 — not re-verified file by file here |
 | `Yvonta/brains` | Public but essentially empty: README (tagline only), LICENSE, `.gitignore`; 1 commit; CC0 | Everything about Brains in this document is design (§2.3, `axon-design.md` §8). No Brains code, stack, or interface is proven by this repository |
 | `Yvonta/womb` | Public Python avatar-generator REST API, 13 commits; README: headless Blender + MPFB2 in Docker, `POST /v1/avatar/generate` (photo + gender/age/weight → GLB + `X-Avatar-Id`), clothing fit endpoint, port 8090, CC0 | Hair/shoes/glasses wearables, viseme/blink quality, and current likeness limits are from local work/design, not the public README (which lists generate + clothing only, and still names a `body-factory` clone URL). FastAPI is from Dirk's architecture; README says Python web API |
 | `Yvonta/cortex` | Public combined REST API, 9 commits; README: Chatterbox TTS (zero-shot voice cloning), Whisper STT, Ollama LLM, Docker + NVIDIA GPU; CC0 | Endpoint shapes, PCM 16000 edges, auth, and current online/offline state are not proven by the README. Cortex was offline while being set up in the cloud per companion documents; Brains builds against mocks meanwhile |
@@ -1677,7 +1694,7 @@ client speaking buspackage to Axon; Afterlife and
 persona-cloning are Unity projects; Brains is an empty
 repository awaiting its design.
 
-**Inferred:** `presona`'s `role` is persona/system-prompt text
+**Inferred:** `persona`'s `role` is persona/system-prompt text
 and `voice` a TTS voice id; `balance` is credits; both
 `yvonta.net` and `yvonta.com` reach the same backend; the
 documentation vault's "Brains" memory concept and Dirk's
@@ -1726,7 +1743,7 @@ What exists today that this design retires, and in what order
   keeps the JSON-RPC envelope identical so shipped clients do
   not break, and PHP switches off when only legacy AI remains
   on it.
-- **Protocol spellings** (`presona`, Aura's hello field name,
+- **Protocol spellings** (`persona`, Aura's hello field name,
   client misspellings): kept exact while they live; renamed
   only in coordinated steps with all clients updated together.
 
