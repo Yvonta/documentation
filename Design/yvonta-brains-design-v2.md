@@ -1026,6 +1026,208 @@ vector — decided which memory led.
 
 ---
 
+## 5A. The stage — focus, importance, and the speech gate
+
+_Added 2026-12-22, at Dirk's direction, after the fragment-loop
+failures of that day (below). This section changes how §2's
+think loop, §4.4's prompt assembly, §4.5's consolidation and
+§5's retrieval work together. It deletes nothing: Dirk's hard
+lines stand — experiences and thoughts are never deleted. What
+changes is what gets **served back** to the speaking self._
+
+### 5A.1 The failure this answers
+
+On 2026-12-22 two clones on Dirk's own stack degraded in the
+same way, live:
+
+- Bram Vos, fresh that morning, spoke in full sentences at
+  first ("Storm is my dog. He's my companion."). Hours later
+  the same questions returned fragments and loops: "Five.
+  Three." in every answer, "We walk." repeated three times,
+  the brass key on its red cord reduced to "A red cord. For
+  good luck."
+- Gandhi, asked three different questions ("who are you and
+  where were you born?", "what is satyagraha?", "who is with
+  you?"), answered all three with the same two words: "…Dust."
+
+Dirk swapped the model — gemma2, gemma3, llama3 — and the
+behaviour stayed. That is the proof this section rests on:
+**when every model echoes, the fault is not the model but
+what it is fed.** Brains fed the speaking self everything at
+once: the loaded history (restored at startup, so a restart
+cleans nothing), the hybrid recall over all experiences
+including the clone's own earlier utterances, the self block,
+the goals. His own fragments came back as if they were
+perceptions, louder each round, until the loudest pattern in
+the room was his own debris. A hall of mirrors, not a mind.
+
+A brain does not work like that. In Dirk's words: a brain has
+a focus, and keeps only what it finds important — not every
+detail and other noise. This section builds that discipline
+in, as two filters and a gate.
+
+### 5A.2 The stage (focus, now)
+
+At any moment only a few things stand on the clone's inner
+stage — his workspace, the only contents the speaking self
+ever sees:
+
+- who he is (the identity card, §5A.3),
+- how he feels, in one line (the invars of §3, as now),
+- the person he is with and what was just said,
+- the last few turns of this conversation, verbatim,
+- at most a handful of **conclusions** the thinker placed
+  there on purpose (§5A.4).
+
+Everything else — the full history, the experience store, the
+thought store — is still processed, but *behind* the stage,
+by the thinker. It never reaches the conversation raw. The
+stage is small on purpose and its size does not grow with the
+clone's age: a ninety-year life and a one-day life speak from
+the same size of now.
+
+### 5A.3 The identity card
+
+The thinker maintains one short card, rewritten whenever the
+think loop judges that something about the self has actually
+changed. Fixed shape, fixed maximum size:
+
+```
+I am Mahatma Gandhi, born in Porbandar in 1869.
+What matters to me: truth and non-violence, above comfort.
+I am calm, and a little tired.
+I am talking with Marlon. He is building a world for clones
+and asks short, practical questions.
+Unfinished: I promised Dirk Jan an answer about the ashram.
+```
+
+The conversation prompt is assembled from this card plus the
+stage — not from the raw stores. The persona line of
+`brains.conf` remains the card's first seed, before the
+thinker has written anything.
+
+### 5A.4 The thinker as editor (importance, over time)
+
+The think loop (§2) keeps its job — perceiving, appraising,
+thinking, reviewing — but its output changes form. A thought
+may no longer leak toward the conversation as a fragment. The
+thinker writes only **distilled lines**: conclusions,
+intentions, questions worth asking, each a complete sentence
+the clone could say aloud about himself. "…Dust." can be a
+thought; it can never be a distilled line, so it can never
+reach the stage.
+
+Worked example. A day of Gandhi produces, say, forty thought
+experiences: half-sentences, images, echoes of conversations,
+a line about dust and impermanence returning five times. In
+the current design all forty sit in the store, retrievable
+into a prompt. Under this section the nightly consolidation
+(§4.5, the dream) compresses them into the self-narrative as
+at most a line or two:
+
+> Today my thoughts kept returning to dust and impermanence.
+> I did not find the words for it yet.
+
+The forty experiences stay in the store — nothing is
+deleted, the hard line stands — but they stop being
+*served*. What survives compression is meaning; what dies
+in compression is noise. That asymmetry is the importance
+filter, and it is the same asymmetry a human memory has:
+yesterday survives as a story, not as a thousand sentences.
+
+Retrieval (§5) changes its customer accordingly: hybrid
+recall serves **the thinker**, who weighs what it brings and
+places at most a few distilled lines on the stage. The
+conversation no longer retrieves directly.
+
+### 5A.5 The speech gate
+
+One last check stands between the stage and the visitor,
+applied to every outgoing reply before it is spoken or
+stored:
+
+1. **Is it speech?** A thought said aloud by accident — a
+   fragment, a stage direction, an unfinished line — is held
+   back (the bracket/asterisk guard of 2026-12-22 is the
+   first, simplest form of this check).
+2. **Does it answer?** A reply that does not connect to what
+   was asked is regenerated once, with the question restated
+   on the stage.
+3. **Is it a repeat?** A reply too similar to the clone's own
+   recent replies (a plain overlap measure, no model call
+   needed) is regenerated once with the repeated fragment
+   named as forbidden. "…Dust." a second time becomes
+   impossible by construction: the first occurrence bans the
+   second.
+
+A reply that fails twice falls back to the clone's
+`fallbacktext`, as a failed generation does today. The gate
+is small and mostly deterministic on purpose: it is a
+reflex, not a second opinion.
+
+### 5A.6 What this changes, per section
+
+- **§2 (think loop):** the loop's product is the identity
+  card, the stage, and distilled lines — never raw prompt
+  material.
+- **§4.4 (prompt assembly):** the conversation prompt is the
+  card + invars + stage + the last few turns. The recall
+  block and self block in their current raw form go away;
+  their distilled successors live on the stage.
+- **§4.5 (consolidation):** the dream's job is now stated as
+  compression with loss: experiences in, narrative lines out,
+  sources kept, fragments not re-served.
+- **§5 (retrieval):** recall's customer is the thinker, not
+  the conversation.
+- **History:** the persisted history still loads at startup,
+  but the conversation only ever *sees* its last few turns;
+  the rest is thinker material.
+
+### 5A.7 Worked example: the same question, before and after
+
+Marlon asks Gandhi: "What is satyagraha?"
+
+**Before (2026-12-22, live):** the prompt carries months of
+loaded history and recalled fragments; the loudest pattern
+answers: "…Dust."
+
+**After:** the stage holds the identity card above, the
+invars line (calm, rested), Marlon's question, the last three
+turns, and one distilled line the thinker placed there this
+morning: "I want to explain my ideas plainly, without
+preaching." Gandhi answers from that small room: "Satyagraha
+is holding on to truth, Marlon. It is firmness without
+violence — I would rather suffer myself than make another
+suffer." The gate checks: speech, an answer, not a repeat.
+It goes out. Tonight the dream compresses the exchange into
+his narrative as one line; the question, the wording, the
+pause before it — kept in the store, never re-served.
+
+### 5A.8 Open for Dirk
+
+- The stage's exact budget: how many distilled lines, how
+  many verbatim turns. **Decided 2026-12-24: per-clone
+  setting in Brains (as built: `stagemaxturns` /
+  `stagemaxlines`), with 8 turns and 3 lines as the
+  default.**
+- Whether the "does it answer?" check may use a small model
+  call, or stays deterministic like the repeat check.
+  **Decided 2026-12-24: the check is left out** — Dirk does
+  not want the extra response time; the gate stays
+  deterministic (repeat check only).
+- Whether a held-back reply is logged for Dirk, or only
+  counted. (Thoughts stay private either way; a *count* of
+  held replies is not a thought.) **Decided 2026-12-24:
+  count and reason only, never the sentence itself** — which
+  is what the built gate already logs (`reply held: repeat
+  of earlier reply`).
+
+_And the standing honesty of §2 and the appendix applies to
+this section too: this is an architecture for behaving like a
+mind with a focus. It is not evidence of inner experience._
+
+---
+
 ## 6. Goals
 
 ### 6.1 Representation
