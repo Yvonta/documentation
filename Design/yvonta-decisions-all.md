@@ -314,24 +314,45 @@ on 2026-12-14; items 34–44 are still open for a later round.
 34. **First world + MVP client** — proposal: `familyhome`, Dirk's
     own circle, 1–3 clones, invite-only; EgoLink/Unity first,
     Aura follows. [eco 16+23, afterlife 1+2, axon 18]
-    Dirk:
+    Dirk: **Decided 2026-12-23 (first world half): yes — family
+    home, own circle, 1–3 clones, invite-only.** **MVP client
+    half decided 2026-12-23: C — Subworlds gets its own new
+    project in C; Aura is a separate project (talk-to-clones
+    app, later); EgoLink/Unity is Marlon's route.**
 35. **Created-after-death policy** — proposal: strict steward
     attestation, pause on family objection, no celebrity clones;
     steward yearly review, pause after 12 months untended, delete
     undo window 30 days. [eco 14, afterlife 3+13, brains 20,
     axon 17]
-    Dirk:
+    Dirk: **Decided 2026-12-23 (policy half): D — anyone may
+    create clones of anyone, provided consent and provided it
+    follows European rules.** (Steward review/grace half of this
+    item still open, see afterlife §19 question 13.)
 36. **Children** — deceased-child clones allowed at all, child
     visitor rules, content/retention/autonomy defaults.
     [eco 15, afterlife 4, brains 20]
-    Dirk:
+    Dirk: **Decided 2026-12-23: D — child clones allowed,
+    children may visit worlds, with a clear forbidden-words
+    filter that applies to adults too.** (**Filter governance
+    decided 2026-12-24: A — one platform list per language,
+    managed by Yvonta; a world may make it stricter, never
+    looser. On a hit, decided 2026-12-24: A — the sentence is
+    held, the speaker gets a soft notice; the sentence is
+    never spoken and never stored as spoken text.**)
 37. **World time** — proposal: family timezone with day/night,
     steward can pin daytime; wake/sleep numbers. [afterlife 10,
     brains 19]
-    Dirk:
+    Dirk: **Decided 2026-12-23: yes — A** (**wake/sleep
+    decided 2026-12-24: C — a per-clone setting in Brains,
+    with A as the default: sleep 23:00–07:00 family time,
+    30 minutes wind-down, doze after 15 minutes of quiet —
+    the values Brains already ships.**)
 38. **Legal review** of consent/likeness/biometric terms before
     outside families. [afterlife 12]
-    Dirk:
+    Dirk: **Decided 2026-12-24: B now — a self-check against
+    the GDPR (AVG) and the EU AI Act, done by Muse; Dirk
+    himself will investigate A (the full lawyer review)
+    afterwards.**
 
 ## Can wait
 
@@ -339,27 +360,49 @@ on 2026-12-14; items 34–44 are still open for a later round.
     reads, editor role vs owner-only, one map per world v1,
     publish warn-vs-reject, hot-reload notify; editor surface web
     dashboard + in-client preview. [eco 19, afterlife 17]
-    Dirk:
+    Dirk: **Decided 2026-12-23: D — no dashboard; worlds are
+    created in the heaven (with their rules) and edited inside
+    the world itself, via the smart blocks.** (**Plumbing
+    decided 2026-12-24: A — JSON-RPC, like the whole API:
+    map and object changes as methods on the same
+    /appapi/v2.**)
 40. **Public worlds** — residents allowed, district vs copy
     realities, named moderator; clone visiting other worlds vs
     one-home-only (proposal: one home v1). [afterlife 15+16]
-    Dirk:
+    Dirk: **Decided 2026-12-23: public worlds A — residents
+    allowed, named moderator per world** (**district vs copy
+    decided 2026-12-24: A — districts: one shared world in
+    pieces, each with its own Axon host; one reality for
+    everyone**). **Visiting/home replaced by D: worlds are like
+    lives — death or leaving returns you to a heaven where you
+    choose a new appearance and world; whether you can die in a
+    world and whether/how often you may return is set by that
+    world's rules; the same rules apply to clones.**
 41. **Romantic/sexual clone policy** boundary for living-person
     clones; deceased-person clones refused by design.
     [afterlife 19]
-    Dirk:
+    Dirk: **Decided 2026-12-23: A — romance between adult clones
+    and adult visitors allowed; the forbidden-words filter is
+    the boundary.**
 42. **Support signposting** wording/resources per country.
     [afterlife 20]
-    Dirk:
+    Dirk: **Decided 2026-12-23: A — per country, in its own
+    language.**
 43. **Axon placement** when a second host is real; env prefix
     `PERSONASERVER_*` → `AXON_*` cleanup. [eco 20, axon 8+9]
     (The env-prefix part was decided 2026-12-15 — see item
     51; placement stays open.)
-    Dirk:
+    Dirk: **Placement decided 2026-12-24: A — one Axon per
+    world; the world has its host, and districts of that
+    world may later live on other hosts, each with its own
+    Axon.**
 44. **Legacy deprecation** — PHP AI endpoints and remote-storage
     methods: SDK update, hard cutoff, or compatibility shim (not
     in the API). [eco 24]
-    Dirk:
+    Dirk: **Decided 2026-12-24: A — hard cutoff: the old
+    endpoints go off on an announced date; whoever still uses
+    them must move over.** (The date itself is set when the
+    cutoff is planned, not with this decision.)
 49. **Non-human clone models** — a clone with a non-human body
     (e.g. a cat, or any other model instead of a Womb human).
     Storage already allows it: `avatarurl` is a plain GLB
@@ -371,7 +414,12 @@ on 2026-12-14; items 34–44 are still open for a later round.
     lip-sync)? Womb only makes human bodies, so such a model
     comes from elsewhere (e.g. an uploaded GLB). Raised by Dirk
     2026-12-14; not blocking any first build step.
-    Dirk:
+    Dirk: **Decided 2026-12-23: A — a `modeltype` field on the
+    clone row (human/animal/other). Amended by Dirk the same
+    day: an animal clone must be able to talk AND lip-sync —
+    so no "shown without lip-sync" fallback for animals; the
+    client lip-syncs whatever mouth the rig has (a jaw/mouth
+    movement in time with the voice).**
 50. **World ownership** — a world already has an owner in the
     data model (`worlds.ownerid`), but the rights and limits of
     that owner are not yet thought through: may the owner edit
@@ -381,7 +429,11 @@ on 2026-12-14; items 34–44 are still open for a later round.
     to clone stewards in Afterlife worlds? Raised by Dirk
     2026-12-14 ("I have not thought everything through yet");
     decide later, with the Afterlife questions 34–44.
-    Dirk:
+    Dirk: **Decided 2026-12-23: A — the owner may do everything
+    in his world except touch the clones themselves: map,
+    objects, rules, members, pausing. Deleting a world only
+    with a grace period so residents can leave first (to the
+    heaven or another world).**
 51. **Shared config mechanism** — all C applications load
     config the Yvonta API way: a `CONFIG` module in the API's
     shape; built-in defaults → a `key=value` config file
@@ -410,7 +462,11 @@ on 2026-12-14; items 34–44 are still open for a later round.
     and is not carried over). Raised by Dirk 2026-12-15;
     explicitly NOT decided yet and no API change now —
     revisit later.
-    Dirk:
+    Dirk: **Decided 2026-12-24: A — a language field on the
+    user/clone row in the API; userresolve returns it; the
+    client may override it per conversation.** (This replaces
+    the "no API change now" stance above; the field itself is
+    a build step for later, not built with this decision.)
 53. **A god per world (new user type, in discussion)** —
     Dirk raised 2026-12-16: a new user type, a **god**, with
     access to every world, charged with seeing that the
@@ -451,3 +507,6 @@ on 2026-12-14; items 34–44 are still open for a later round.
     data (API storage, alongside the still-open question of
     where the law book lives), and whether the world's law
     book also says what counts as news in that world.
+    **Decided 2026-12-23: A — the law book and the news both
+    live in the API, with the world; and the law book itself
+    defines what counts as news in that world.**
