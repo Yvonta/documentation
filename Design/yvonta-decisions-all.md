@@ -339,6 +339,9 @@ on 2026-12-14; items 34–44 are still open for a later round.
     looser. On a hit, decided 2026-12-24: A — the sentence is
     held, the speaker gets a soft notice; the sentence is
     never spoken and never stored as spoken text.**)
+    (Age rules per world added 2026-12-24 as item 54:
+    guardian approval under 16; under 18 the filter, no
+    romance, and image control.)
 37. **World time** — proposal: family timezone with day/night,
     steward can pin daytime; wake/sleep numbers. [afterlife 10,
     brains 19]
@@ -383,7 +386,9 @@ on 2026-12-14; items 34–44 are still open for a later round.
     [afterlife 19]
     Dirk: **Decided 2026-12-23: A — romance between adult clones
     and adult visitors allowed; the forbidden-words filter is
-    the boundary.**
+    the boundary.** (Refined 2026-12-24 by item 54: romance
+    belongs to 18+ worlds; under 18 there is no romance, and
+    image control applies next to the filter.)
 42. **Support signposting** wording/resources per country.
     [afterlife 20]
     Dirk: **Decided 2026-12-23: A — per country, in its own
@@ -510,3 +515,21 @@ on 2026-12-14; items 34–44 are still open for a later round.
     **Decided 2026-12-23: A — the law book and the news both
     live in the API, with the world; and the law book itself
     defines what counts as news in that world.**
+    **Amended by Dirk 2026-12-24 (embodiment): the god is
+    not by default invisible. In his world he appears as a
+    smart object — a tree, a statue, a cloud, several shapes
+    at once (smartblocks) — or he is invisible; the form is
+    part of the world's own design. His perception (sees and
+    hears everything, thoughts excluded) and the law book
+    that binds him are unchanged.**
+54. **Age rules per world** (Dirk, 2026-12-24; refines items
+    36 and 41). Every world has an age limit. **Under 16: a
+    guardian (voogd) must approve.** In **18+ worlds**,
+    romantic relationships and the like may take place.
+    **Under 18: the word filter applies, no romantic
+    relationships, and image control (beeldcontrole).**
+55. **Personal shield and health bar** (Dirk, 2026-12-24).
+    A personal setting decides whether you can die at all
+    (a shield), next to the world's own rules on dying
+    (item 40); and a health bar shows your state in the
+    world.
