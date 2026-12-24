@@ -372,8 +372,14 @@ set, no eavesdropping on the next room, by construction.
 **Objects on the map (extension, 2026-12-14).** The geometry above
 is the map as designed so far. Dirk's addition of the same date
 (§3A) extends the map with *smart objects*: placements for every
-object in the world (houses, cars, lampposts, …) and the Lua
-scripts that give those objects their shape and behaviour. That
+object in the world (houses, cars, lampposts, …) and the
+JavaScript scripts that give those objects their shape and
+behaviour. (Script language **decided 2026-12-23: JavaScript,
+not Lua** — chosen for the future web version, so the same
+scripts run in the server and in the browser; server-side they
+run embedded via a small engine such as QuickJS, which gives
+the memory and interrupt controls the hard per-script budget
+of §3A.7 needs.) That
 extension is recorded in §3A and will be worked into the API
 datamodel later; it does not change the presence/audio geometry in
 this section.
@@ -439,11 +445,11 @@ A smart object has two halves:
 - **Behaviour** — what it does: when it reacts, what it says, how
   it changes.
 
-**Both halves are determined by a Lua script** with different
+**Both halves are determined by a JavaScript script** with different
 event entry points. The script is the object's single source of
 truth: one script says what the lamppost looks like and that it
 lights up when someone comes near after dark. Proposed entry
-points (shape of the Lua API is a later design step): `onload`,
+points (shape of the JavaScript API is a later design step): `onload`,
 `onnearby` / `onleave`, `onuse` (a visitor or clone interacts with
 it), `onhear` (speech in its hearing set), `onspeak` is what it
 answers with, `ontick` for the few objects that need a heartbeat.
@@ -462,7 +468,7 @@ Two rules keep smart objects affordable, both from Dirk:
 
 - **Level of detail (LOD).** Every object must have a simpler
   shape at a distance than up close — more detail nearby, less
-  far away. The Lua script's shape definition therefore describes
+  far away. The JavaScript script's shape definition therefore describes
   (or generates) the object at more than one detail level; the
   client (Aura/EgoLink) picks the level by distance, as games do.
 - **Not in view = not rendered, and mostly not running.** If an
@@ -486,20 +492,20 @@ Which event classes are exempt from gating is an open question
 **The positioning of the objects is in the map — and the scripts
 are in the map too.** A world's map therefore carries, next to the
 §3 geometry: for each smart object, its placement (position,
-rotation, floor/room it belongs to) and its Lua script.
+rotation, floor/room it belongs to) and its JavaScript script.
 
 > **Marked future change (Dirk, 2026-12-14: "we will adjust this
 > later in the Yvonta API").** The current API design and
 > datamodel deliberately keep the map to presence/audio geometry
 > only, stored as versioned JSON in `mapversions` (datamodel
-> §3.6). Storing object placements + Lua scripts **extends** that:
+> §3.6). Storing object placements + JavaScript scripts **extends** that:
 > the map JSON gains the objects, or the map version gains a
 > companion payload — that choice belongs to the API/datamodel
 > update, not to this document. The API design and datamodel are
 > **not** changed by this section; this note is the record that
 > the extension is coming. Consequences already visible from here:
 > the draft/publish/rollback flow (§11) then covers scripts as
-> well as geometry, publishing can validate Lua (at minimum syntax)
+> well as geometry, publishing can validate JavaScript (at minimum syntax)
 > the way it validates geometry today, and a script change becomes
 > a published, logged world edit — never a silent live mutation of
 > a running reality.
@@ -509,7 +515,7 @@ rotation, floor/room it belongs to) and its Lua script.
 Smart objects can **call AI to form themselves or to program
 themselves**: an AI call that changes the object's shape (a house
 that grows a porch, a memorial stone that takes a new form), or an
-AI call that generates or edits the object's own Lua behaviour (a
+AI call that generates or edits the object's own JavaScript behaviour (a
 lamppost that learns a new evening routine).
 
 Design reasoning, following the ecosystem split (§16): the AI
@@ -588,35 +594,55 @@ world picture; in phase terms it belongs with the later phases of
 
 ### 3A.7 Open questions
 
-- **Lua sandboxing and limits** — CPU/memory budget per script,
+- **JavaScript sandboxing and limits** — CPU/memory budget per script,
   no filesystem or network except the designed API (perceive,
   speak, move, call AI). A runaway or hostile script must not be
-  able to stall a reality.
+  able to stall a reality. **Decided 2026-12-23: hard budget per
+  script; a script that goes over is paused and its owner is
+  notified.**
 - **Who may edit an object's script** — world owner and `editor`
   members, per §11? The object's steward, if it differs? Can a
-  clone edit the script of an object in its own home?
+  clone edit the script of an object in its own home? **Decided
+  2026-12-23: the world owner and editor members; a clone may
+  edit the objects in its own home.**
 - **AI self-programming: approval or bounds?** — does a steward
   approve a new shape/script before it goes live, or may objects
   change themselves freely within set limits? Who pays the
   credits for an object's AI calls — world owner, maintainer, or
-  the object's "own" budget line?
+  the object's "own" budget line? **Decided 2026-12-23: free
+  within fixed bounds, no prior approval; the world owner pays
+  an object's AI calls.**
 - **Object speech route** — does a talking object join Axon as a
   participant (identity, hearing set, shared TTS, usage reports),
   or does Aura render object text/speech locally from script
   output? Whose voice does an object get, and is object TTS
-  metered like clone TTS?
+  metered like clone TTS? **Decided 2026-12-23: A — the object
+  joins Axon as a light participant of its own type (`object`):
+  no `users` row, no login, no balance; the world server vouches
+  for it, its costs fall to the world owner, and it only becomes
+  a participant when event-gating makes it relevant.**
 - **Event-gating exceptions** — which event classes must run
   while unseen (clocks, rituals, safety), and who declares them?
+  **Decided 2026-12-23: only clocks, rituals and safety may run
+  always, and the world owner declares which objects those are.**
 - **Is a planet a world or a reality?** — this section proposes a
   world with its own map and reality; the alternative (one world,
   planets as districts/realities) is open. What carries over
   between planets — the visitor's avatar, obviously; a clone
   travelling with the family? Luggage, i.e. smart objects taken
-  along?
+  along? **Decided 2026-12-23: B — one world; planets are
+  districts/realities of that world under the same law book.
+  What carries over, decided 2026-12-24: A — your avatar and
+  your things travel along; a clone travels only if he wants
+  to himself; smart objects may come as luggage when their
+  owner takes them.**
 - **The empty home** — when everyone leaves a world (or flies
   off), what happens to a resident clone's home: does the
   resident stay and live on alone, drop to a sleep tier (§14.2),
-  or follow the family — and who decides?
+  or follow the family — and who decides? **Decided 2026-12-23:
+  the resident stays and lives on in his home, on a sleep tier
+  while nobody is there; whether he travels along is his own
+  decision.**
 
 ---
 
@@ -1155,7 +1181,7 @@ in bounds, spawns walkable, door references, size/count limits; errors
 as `{path, code, message}`), rollback to an older published version,
 every write in `log`. Publishing never mutates a running reality; Axon
 pins the map version per reality and new realities load the new one.
-(Object placements and Lua scripts join this same draft/publish flow
+(Object placements and JavaScript scripts join this same draft/publish flow
 when the smart-object map extension lands — §3A.3.)
 
 Afterlife editor experience (app/dashboard surface, not Axon):
@@ -1412,7 +1438,7 @@ Where each piece lives:
 |---|---|---|---|---|---|
 | World definition, rules, membership | enforces presence/audio subset live | reads behaviour subset | **owns** `worlds`/`worldmembers`, authorizes | — | renders, shows rules |
 | Map geometry | loads, compiles, pins per reality; rooms/hearing/collision | fetches for movement intent/room awareness | **owns** `mapversions` JSON, draft/publish/rollback | — | fetches geometry + `renderassetref`, renders scene |
-| Smart objects (§3A) | gates object events by presence/nearby sets; object speech via shared TTS when voiced | AI calls for self-shaping / self-programming, metered like clone AI use | placements + Lua scripts in the map (**future extension**, §3A.3 — not in the current datamodel) | — | renders LOD shapes, culls off-view objects, text balloons |
+| Smart objects (§3A) | gates object events by presence/nearby sets; object speech via shared TTS when voiced | AI calls for self-shaping / self-programming, metered like clone AI use | placements + JavaScript scripts in the map (**future extension**, §3A.3 — not in the current datamodel) | — | renders LOD shapes, culls off-view objects, text balloons |
 | Resident clone presence | text participant in reality; movement integrated | **brain logs in as clone** (`apikey+userid`), schedule, autonomy, arbitration — text only, no PCM normally | clone row (`resident`, `worldid`), consent, stewards | body GLB + wearables | renders avatar, lip-sync, state |
 | Visitor presence | participant; hearing set; spatial gain | — (receives the transcript text if a clone is in the hearing set) | user row, membership, resolve at hello | visitor avatar if any | mic/speakers, subtitles, movement intent |
 | Conversation | relays PCM 16000 between humans; **shared STT/TTS**: transcribes each human speaker once, delivers text to clones in the hearing set; synthesises each clone utterance once in its voice only if a human needs audio, spatialised per listener; barge-in; <~1 s answer | LLM/persona/memory via Cortex (Ollama; Grok only on the testing/GPU-less route, §13); receives transcripts (partials too), replies in text; no Whisper/Chatterbox, no PCM normally | resolve for Axon incl. clone `voiceid`/`voicesampleref` + `consentcloud`; balance check + usage debit only | — | playback, mute, text chat |
@@ -1542,14 +1568,28 @@ answer. Inline **[DECISION]** markers above point here.
 
 1. **First world and first family.** Proposal: `familyhome`, Dirk's own
    circle, 1–3 clones, invite-only (Axon decisions entry 18 agrees).
-   Dirk:
+   Dirk: **Decided 2026-12-23: yes — A. Family home, his own circle,
+   1–3 clones, invite-only.**
 2. **MVP client.** Proposal: EgoLink/Unity first (world rendering
-   exists), Aura follows. Dirk:
+   exists), Aura follows. Dirk: **Decided 2026-12-23: neither —
+   C. Subworlds gets its own new project in C.** Aura is a
+   different project (the talk-to-clones app), which he will
+   expand later; EgoLink/Unity is Marlon's route, so Marlon can
+   continue. Dirk and Marlon work together, each with his own
+   preferences and client.
 3. **Created-after-death policy** (§6.3): strict steward attestation +
    pause-on-family-objection + no celebrity/public-figure clones.
-   Dirk:
+   Dirk: **Decided 2026-12-23: D — anyone may create clones of
+   anyone, provided there is consent and provided it follows
+   European rules.** Consent remains the gate; the European
+   rules (not a Yvonta-only policy) set the outer boundary.
 4. **Children:** deceased-child clones allowed at all, and under what
-   extra rules (§6.3, §8)? Child visitors rule? Dirk:
+   extra rules (§6.3, §8)? Child visitors rule? Dirk: **Decided
+   2026-12-23: D — child clones are allowed, and children may
+   visit worlds. With a clear filter on forbidden words, and
+   that filter applies to adults too** (a moderation rule for
+   everyone, §8 — the word list and its exact working are design
+   work still to do).
 
 **Before the first resident clone runs**
 
@@ -1572,7 +1612,9 @@ answer. Inline **[DECISION]** markers above point here.
    room is a behaviour rule (no clone-initiated speech), and
    what is said there is remembered like anything else (§3, §9).
 10. **World time:** proposal family timezone with day/night, steward
-    can pin daytime (§4.2). Dirk:
+    can pin daytime (§4.2). Dirk: **Decided 2026-12-23: yes — A.
+    Family timezone with real day/night; the steward can pin
+    daytime.**
 
 **Before charging money / outside families**
 
@@ -1586,7 +1628,9 @@ answer. Inline **[DECISION]** markers above point here.
     families (§18). Dirk:
 13. **Steward succession/grace:** proposal yearly review, pause after
     12 months untended (§7.1); delete undo window 30 days (§7.2);
-    export grace after cancellation. Dirk:
+    export grace after cancellation. Dirk: **Decided 2026-12-23:
+    yes — A**, as proposed. (He did not take the named-successor
+    addition from option C.)
 14. **Insufficient-credits behaviour** — **Decided 2026-12-14:**
     the clone finishes its turn, one neutral line, then
     quiet/rest; never a sales line to visitors (§10.2).
@@ -1594,18 +1638,50 @@ answer. Inline **[DECISION]** markers above point here.
 **Can wait for village/public phases**
 
 15. **Public worlds:** residents allowed? District vs. copy realities
-    (§2.1)? Named moderator requirement (§8)? Dirk:
+    (§2.1)? Named moderator requirement (§8)? Dirk: **Decided
+    2026-12-23: A — residents may live in public worlds, with a
+    named moderator per world.** (**District vs. copy decided
+    2026-12-24: districts** — one shared world in pieces, each
+    piece with its own Axon host; one reality for everyone.)
 16. **Clone visiting other worlds** vs. one-home-only (§6.4).
-    Proposal: one home in v1. Dirk:
+    Proposal: one home in v1. Dirk: **Decided 2026-12-23: D —
+    worlds are like lives.** When you die, or want out, you
+    return to a kind of heaven where you can choose a new
+    appearance and a new world. Whether you can die in a world,
+    and whether and how often you may return to that world, is
+    set by that world's own rules. **The same rules apply to
+    clones.** (This replaces the one-home framing: a clone's
+    home is its current life. The heaven hub itself — where it
+    lives in the architecture, what a participant is there —
+    is new design work this decision opens.) **Clarified by
+    Dirk the same evening: the "heaven" is not a real world in
+    Axon's sense — everything there is individual and therefore
+    local; see it as the game menu, but in 3D. No Axon
+    presence, no other participants, no world rules or god;
+    choosing an appearance, choosing a world and creating a
+    world (question 17) all happen in this local space.
+    Working name open: Dirk's candidates are "upper world" /
+    "Upworld", as the counterpart of a subworld. **Name
+    decided 2026-12-24: Upworld.**
 17. **Editor surface:** web dashboard + in-client preview (§11);
-    REST vs. JSON-RPC for map editing. Dirk:
+    REST vs. JSON-RPC for map editing. Dirk: **Decided
+    2026-12-23: D — no web dashboard. A new world is made in
+    the heaven, with its rules; editing a world happens inside
+    the world itself — that is what the smart blocks (§3A) are
+    for.** (§11's dashboard framing is superseded by this.)
 18. **Schema additions** — **Decided 2026-12-14:** yes —
     `consent` JSON + `schedule` JSON on clone rows, events/reports
     in rules/`log` for v1; no extra tables (§16).
 19. **Romantic/sexual clone policy** boundary for living-person clones
-    (§8); deceased-person clones refused by design. Dirk:
+    (§8); deceased-person clones refused by design. Dirk: **Decided
+    2026-12-23: A — romance between adult clones and adult
+    visitors is allowed; the forbidden-words filter (question 4)
+    is the boundary.** (The old "deceased-person clones refused
+    by design" line falls with this and with question 3's D.)
 20. **Support signposting** wording/resources per country (§15.9).
-    Dirk:
+    Dirk: **Decided 2026-12-23: A — per country, its own
+    referral to real grief and crisis help, in that country's
+    language.**
 
 **Speech conversion (Dirk, 2026-12-14 — all decided)**
 
@@ -1624,6 +1700,62 @@ answer. Inline **[DECISION]** markers above point here.
     session-only — the voice sample/model is cached only for
     the reality session and dropped when the clone leaves or
     the reality ends.
+
+---
+
+## 20. The seven gaps Muse named (2026-12-23)
+
+On 2026-12-23 Dirk worked through §19 and §3A.7 and then asked
+Muse to name what Muse itself thinks is missing from this
+design. Seven points were named; Dirk decides each one, and
+the decisions land here.
+
+1. **Drift.** A clone learns from every conversation (decided,
+   cannot be turned off), so over years he becomes someone the
+   original person never was. Growth, defect, or watched?
+   **Decided 2026-12-23: all three, as a per-clone setting in
+   Brains** — free growth (he becomes who he becomes), anchored
+   (his self-narrative weighs his origin heavier, change is
+   slow), or steward-watched (the steward is signalled at large
+   drift and chooses: adjust or let go). **Default decided
+   2026-12-23: anchored.**
+2. **Degradation and repair** — §5A (the stage) is not yet part
+   of this design, and nothing says who notices when a clone
+   degrades (as Gandhi and Bram did on 2026-12-22) or whether a
+   mind may be repaired without its consent. **Decided
+   2026-12-23: A — Brains watches itself (speech-gate counts,
+   repetitions); on degradation the clone pauses himself and
+   the steward is notified. Repair happens with the clone —
+   his stage and card may be restored, but nobody tinkers with
+   his memory in secret. §5A applies to Subworlds clones.**
+3. **The end of the service** — no covenant for what happens to
+   a clone's whole life if Yvonta or the steward disappears.
+   **Decided 2026-12-23: A — a covenant: on shutdown every
+   steward is notified well in advance and receives a complete
+   export of the clone (database plus the memory key via the
+   escrow), so the clone can be continued elsewhere.**
+4. **The clone's own "no"** — stewards hold many rights in §7;
+   the clone can refuse little in this design (a visitor, a
+   conversation, a move). **Decided 2026-12-23: A — full: a
+   clone may refuse a visitor, a conversation and a move; his
+   no counts, also against the steward.**
+5. **Forks** — two families each cloning the same person.
+   **Decided 2026-12-23: A + C — forks are allowed: each family
+   has its own continuation of the same person, and from
+   creation they are two different lives. And the clones know
+   of each other and may meet each other.**
+6. **Farewell** — rituals exist for events (§12) but not for an
+   ending: a family consciously saying goodbye and letting a
+   clone stop. **Decided 2026-12-23: A — a farewell ritual in
+   the world, after which the clone goes on pause (never
+   deleted); returning is possible later only if the family
+   and the clone both want it.**
+7. **Authenticity** — how a visitor knows this clone is the real
+   continuation and not steward-edited; provenance and signing
+   of source material. **Decided 2026-12-23: A — provenance is
+   recorded and signed: source material and consent get a
+   fingerprint at creation; a visitor can see that the clone
+   was built on them, and who the steward is.**
 
 ---
 
