@@ -308,6 +308,29 @@ a series of explicit choices by its owner, each written to `log`
 consent allows, never widen it: if a clone is `ownhardwareonly`, no
 world rule can send it to the cloud (§13).
 
+**Amendments by Dirk, 2026-12-24 (age, dying, and the god's
+form; decisions-all items 53–55):**
+
+- **Age rules per world.** Every world carries an age limit.
+  Under 16, a guardian must approve. In 18+ worlds, romantic
+  relationships and the like may take place. Under 18, the
+  forbidden-words filter applies, there are no romantic
+  relationships, and images are controlled (beeldcontrole).
+  This refines the `content` rule family above: `minage`
+  alone no longer carries the age policy.
+- **Personal shield and health bar.** Next to a world's own
+  rules on whether dying exists there (§19, worlds as lives),
+  each person has a personal shield: a setting that decides
+  whether *they* can die at all. A health bar shows a
+  person's state in the world. For a clone, the shield is the
+  clone's own setting, like every personal boundary (§20).
+- **The god's form.** The god of a world (decision 53) is not
+  by default invisible: he appears in his world as a smart
+  object — a tree, a statue, a cloud, several shapes at once
+  (smartblocks) — or he is invisible. The form belongs to the
+  world's own design; what he perceives and the law book that
+  binds him do not change with it.
+
 ### 2.3 Kinds of world
 
 `afterlife.kind` is a product preset — a bundle of default rules, a
